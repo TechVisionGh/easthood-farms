@@ -34,6 +34,10 @@ async function ensureNewTables() {
     ) ENGINE=InnoDB`);
   // Feed cost, for per-flock profit (MariaDB supports ADD COLUMN IF NOT EXISTS).
   await runSqlFile(`ALTER TABLE feed_entries ADD COLUMN IF NOT EXISTS cost DECIMAL(12, 2) NOT NULL DEFAULT 0`);
+  // Egg grades per flock record, for the production rate.
+  for (const col of ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"]) {
+    await runSqlFile(`ALTER TABLE flock_requests ADD COLUMN IF NOT EXISTS ${col} DECIMAL(12, 2) NOT NULL DEFAULT 0`);
+  }
   await runSqlFile(`
     CREATE TABLE IF NOT EXISTS health_events (
       id           BIGINT AUTO_INCREMENT PRIMARY KEY,

@@ -426,13 +426,17 @@ fun JSONObject.toFlockPrices(): FlockPrices = FlockPrices(optString("egg_crate_p
 
 data class FlockDay(
     val id: Long, val name: String, val opening: Int, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
-    val closing: Int, val eggs: String, val layingRate: String, val mortality: String, val waiting: Boolean,
+    val closing: Int, val eggs: String, val eggsLarge: String, val eggsMedium: String, val eggsSmall: String, val eggsCracked: String,
+    val layingRate: String, val productionRate: String, val mortality: String, val waiting: Boolean,
 )
 
 fun JSONObject.toFlockDay(): FlockDay = FlockDay(
     id = getLong("id"), name = getString("name"), opening = getInt("opening"), deaths = getInt("deaths"),
     culled = getInt("culled"), sold = getInt("sold"), added = getInt("added"), closing = getInt("closing"),
-    eggs = optString("eggs", "0.00"), layingRate = optString("laying_rate", ""), mortality = optString("mortality", "0"),
+    eggs = optString("eggs", "0.00"),
+    eggsLarge = optString("eggs_large", "0.00"), eggsMedium = optString("eggs_medium", "0.00"),
+    eggsSmall = optString("eggs_small", "0.00"), eggsCracked = optString("eggs_cracked", "0.00"),
+    layingRate = optString("laying_rate", ""), productionRate = optString("production_rate", ""), mortality = optString("mortality", "0"),
     waiting = optBoolean("waiting", false),
 )
 

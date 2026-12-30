@@ -222,7 +222,10 @@ async function main() {
       if (deaths === "4") await page.getByLabel("Date (year-month-day)").fill(yesterday);
       await fill("House 1 deaths", deaths);
       await fill("House 1 cause of death, for example heat or disease (optional)", "heat");
-      await fill("House 1 eggs collected", "410");
+      await fill("House 1 large eggs", "200");
+      await fill("House 1 medium eggs", "120");
+      await fill("House 1 small eggs", "60");
+      await fill("House 1 cracked or broken eggs", "30");
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
       await click("Send to the CEO for approval");
       await notice("Flock record sent to the CEO");

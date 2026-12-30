@@ -22,6 +22,14 @@ function count(v, what) {
 const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
 const canApproveAll = (role) => role === "CEO" || role === "DEVELOPER";
 
+/** One egg-grade figure to cents (0 when blank). Same unit as the eggs total. */
+function eggGrade(v) {
+  if (v === undefined || v === null || String(v).trim() === "") return 0;
+  const c = parseCents(v);
+  if (c === null || c < 0 || c > 99_999_999) throw new BadRequest("Eggs must be a number, like 12 or 12.5.");
+  return c;
+}
+
 /** A GHS money amount to cents, defaulting to 0 and never negative. */
 function moneyCents(v, what) {
   const s = String(v ?? "").trim();
@@ -107,11 +115,13 @@ export async function flockDaily(q, dateInput) {
       cast(coalesce(sum(case when m.effective_date <= ${date} then m.delta else 0 end), 0) as signed) as closing
     from farm.flocks f left join farm.flock_movements m on m.flock_id = f.id
     where f.is_active = 1 and f.placed_date <= ${date} group by f.id order by f.name`;
-  const eggs = await q`select flock_id, sum(eggs) as n from farm.flock_requests where status = 'APPROVED' and record_date = ${date} group by flock_id`;
+  const eggs = await q`select flock_id, sum(eggs) as n, sum(eggs_large) as lg, sum(eggs_medium) as md, sum(eggs_small) as sm, sum(eggs_cracked) as ck
+    from farm.flock_requests where status = 'APPROVED' and record_date = ${date} group by flock_id`;
   const waiting = await q`select flock_id from farm.flock_requests where status = 'PENDING' and record_date = ${date}`;
   return rows.map((r) => {
     const opening = Number(r.opening), deaths = Number(r.deaths), culled = Number(r.culled), sold = Number(r.sold), added = Number(r.added), closing = Number(r.closing);
-    const e = parseCents(eggs.find((x) => x.flock_id === r.id)?.n ?? "0") ?? 0;
+    const eg = eggs.find((x) => x.flock_id === r.id);
+    const e = parseCents(eg?.n ?? "0") ?? 0;
     const alive = closing > 0 ? closing : 0;
     const rate = alive > 0 && e > 0 ? Math.round((e / 100 / alive) * 1000) / 10 : null;
     const base = opening + added;
@@ -119,7 +129,11 @@ export async function flockDaily(q, dateInput) {
     return {
       id: r.id, name: r.name, breed: r.breed, date,
       opening, deaths, culled, sold, added, closing,
-      eggs: fmt(e), laying_rate: rate === null ? "" : String(rate), mortality: String(mortality),
+      eggs: fmt(e),
+      eggs_large: fmt(parseCents(eg?.lg ?? "0") ?? 0), eggs_medium: fmt(parseCents(eg?.md ?? "0") ?? 0),
+      eggs_small: fmt(parseCents(eg?.sm ?? "0") ?? 0), eggs_cracked: fmt(parseCents(eg?.ck ?? "0") ?? 0),
+      laying_rate: rate === null ? "" : String(rate), production_rate: rate === null ? "" : String(rate),
+      mortality: String(mortality),
       waiting: waiting.some((w) => w.flock_id === r.id),
     };
   });
@@ -295,6 +309,8 @@ function flockRequestJson(r) {
   return {
     id: r.id, flock_id: r.flock_id, flock: r.flock, record_date: isoDay(r.record_date),
     deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: fmt(parseCents(r.eggs) ?? 0),
+    eggs_large: fmt(parseCents(r.eggs_large) ?? 0), eggs_medium: fmt(parseCents(r.eggs_medium) ?? 0),
+    eggs_small: fmt(parseCents(r.eggs_small) ?? 0), eggs_cracked: fmt(parseCents(r.eggs_cracked) ?? 0),
     cause: r.cause, note: r.note, status: r.status, submitted_by: r.submitter,
     submitted_at: new Date(r.submitted_at).toISOString(), decided_by: r.decider ?? null,
     decided_at: r.decided_at ? new Date(r.decided_at).toISOString() : null, decision_note: r.decision_note,
@@ -323,10 +339,14 @@ export async function submitFlockRecord(q, user, b, ctx) {
     const culled = count(raw?.culled, "Culled");
     const sold = count(raw?.sold, "Birds sold");
     const added = count(raw?.added, "Birds added");
-    const eggs = raw?.eggs === undefined || String(raw.eggs).trim() === "" ? 0 : parseCents(raw.eggs);
+    const gl = eggGrade(raw?.eggs_large), gm = eggGrade(raw?.eggs_medium), gs = eggGrade(raw?.eggs_small), gc = eggGrade(raw?.eggs_cracked);
+    // Eggs come either split by grade (new) or as a single total (older clients). Grades win and sum to the total.
+    const eggs = gl || gm || gs || gc
+      ? gl + gm + gs + gc
+      : (raw?.eggs === undefined || String(raw.eggs).trim() === "" ? 0 : parseCents(raw.eggs));
     if (eggs === null || eggs < 0 || eggs > 99_999_999) throw new BadRequest("Eggs collected must be a number, like 1200.");
     if (deaths + culled + sold + added === 0 && eggs === 0) continue;
-    lines.push({ flockId, deaths, culled, sold, added, eggs, cause: String(raw?.cause ?? "").trim().slice(0, 80) });
+    lines.push({ flockId, deaths, culled, sold, added, eggs, gl, gm, gs, gc, cause: String(raw?.cause ?? "").trim().slice(0, 80) });
   }
   if (lines.length === 0) throw new BadRequest("Enter at least one number.");
   const ids = [];
@@ -338,8 +358,9 @@ export async function submitFlockRecord(q, user, b, ctx) {
       let id;
       try {
         [{ id }] = await t`insert into farm.flock_requests
-          (flock_id, record_date, deaths, culled, sold, added, eggs, cause, note, submitted_by)
-          values (${l.flockId}, ${date}, ${l.deaths}, ${l.culled}, ${l.sold}, ${l.added}, ${fmt(l.eggs)}, ${l.cause}, ${note}, ${user.id}) returning id`;
+          (flock_id, record_date, deaths, culled, sold, added, eggs, eggs_large, eggs_medium, eggs_small, eggs_cracked, cause, note, submitted_by)
+          values (${l.flockId}, ${date}, ${l.deaths}, ${l.culled}, ${l.sold}, ${l.added}, ${fmt(l.eggs)},
+                  ${fmt(l.gl)}, ${fmt(l.gm)}, ${fmt(l.gs)}, ${fmt(l.gc)}, ${l.cause}, ${note}, ${user.id}) returning id`;
       } catch (e) {
         if (isUniqueViolation(e)) throw new RuleError("That flock already has a record for this date. Ask the CEO to reject it first if it must be changed.");
         throw e;
@@ -360,8 +381,14 @@ export async function approveFlockRequest(q, ceo, id, b, ctx) {
     await t`select id from farm.flocks where id = ${r.flock_id} for update`;
     const pick = (k, what) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
     const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
+    let gl = parseCents(r.eggs_large) ?? 0, gm = parseCents(r.eggs_medium) ?? 0, gs = parseCents(r.eggs_small) ?? 0, gc = parseCents(r.eggs_cracked) ?? 0;
+    let gradesTouched = false;
+    for (const [k, setter] of [["eggs_large", (x) => (gl = x)], ["eggs_medium", (x) => (gm = x)], ["eggs_small", (x) => (gs = x)], ["eggs_cracked", (x) => (gc = x)]]) {
+      if (b[k] !== undefined && b[k] !== null && b[k] !== "") { setter(eggGrade(b[k])); gradesTouched = true; }
+    }
     let eggs = parseCents(r.eggs) ?? 0;
-    if (b.eggs !== undefined && b.eggs !== null && b.eggs !== "") {
+    if (gradesTouched) eggs = gl + gm + gs + gc;
+    else if (b.eggs !== undefined && b.eggs !== null && b.eggs !== "") {
       const e = parseCents(b.eggs);
       if (e === null || e < 0) throw new BadRequest("Eggs collected must be a number.");
       eggs = e;
@@ -375,7 +402,8 @@ export async function approveFlockRequest(q, ceo, id, b, ctx) {
         values (${r.flock_id}, ${delta}, ${reason}, ${isoDay(r.record_date)}, ${id}, ${ceo.id}, ${reason === "DEATH" ? r.cause : ""})`;
     }
     await t`update farm.flock_requests set status = 'APPROVED', decided_by = ${ceo.id}, decided_at = now(),
-      deaths = ${deaths}, culled = ${culled}, sold = ${sold}, added = ${added}, eggs = ${fmt(eggs)} where id = ${id}`;
+      deaths = ${deaths}, culled = ${culled}, sold = ${sold}, added = ${added}, eggs = ${fmt(eggs)},
+      eggs_large = ${fmt(gl)}, eggs_medium = ${fmt(gm)}, eggs_small = ${fmt(gs)}, eggs_cracked = ${fmt(gc)} where id = ${id}`;
     await audit(t, ceo.id, "flock.approved", {
       targetType: "FlockRequest", targetId: id,
       detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added }, approved: { deaths, culled, sold, added } }, ctx,

@@ -23,16 +23,44 @@
   "build": {
     "appId": "gh.easthoodfarms.desktop",
     "productName": "Eastward Farms",
-    "files": ["main/**", "renderer/**", "config.json", "assets/icon.png"],
-    "directories": { "output": "dist", "buildResources": "assets" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.ico" },
+    "files": [
+      "main/**",
+      "renderer/**",
+      "config.json",
+      "assets/icon.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "publisherName": "Tech Vision GH Digital Solution"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "artifactName": "Eastward-Farms-Setup-${version}.${ext}"
+      "artifactName": "Eastward-Farms-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
     },
-    "publish": [{ "provider": "github", "owner": "TechVisionGh", "repo": "easthood-farms", "releaseType": "release" }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TechVisionGh",
+        "repo": "easthood-farms",
+        "releaseType": "release"
+      }
+    ],
+    "copyright": "Copyright (c) 2026 Tech Vision GH Digital Solution"
   }
 }

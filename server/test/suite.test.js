@@ -398,6 +398,21 @@ test("feed: a manager records feed and the feed-conversion ratio is worked out f
   assert.equal(bad.status, 400);
 });
 
+test("eggs recorded by grade sum to the total and give the flock's production rate", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House G", birds: "100", placed_date: "2026-01-01" } })).body.id;
+  const date = recentDate(1);
+  await api("POST", "flocks/record", { token: manager.token, json: { date, lines: [{ flock_id: flock, eggs_large: "40", eggs_medium: "30", eggs_small: "20", eggs_cracked: "10" }] } });
+  const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((r) => r.status === "PENDING").id;
+  await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
+  const day = (await api("GET", `flocks/daily?date=${date}`, { token: ceo.token })).body.flocks.find((f) => f.id === flock);
+  assert.equal(day.eggs_large, "40.00");
+  assert.equal(day.eggs_cracked, "10.00");
+  assert.equal(day.eggs, "100.00"); // 40 + 30 + 20 + 10
+  assert.equal(day.production_rate, "100"); // 100 eggs across 100 birds
+});
+
 test("health, weight, per-flock profit, and switching a manager up to general manager", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");

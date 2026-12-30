@@ -155,13 +155,17 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     var culled by remember { mutableStateOf(mapOf<Long, String>()) }
     var sold by remember { mutableStateOf(mapOf<Long, String>()) }
     var added by remember { mutableStateOf(mapOf<Long, String>()) }
-    var eggs by remember { mutableStateOf(mapOf<Long, String>()) }
+    var egLarge by remember { mutableStateOf(mapOf<Long, String>()) }
+    var egMedium by remember { mutableStateOf(mapOf<Long, String>()) }
+    var egSmall by remember { mutableStateOf(mapOf<Long, String>()) }
+    var egCracked by remember { mutableStateOf(mapOf<Long, String>()) }
     // The opening count comes from the records. Nobody types it.
     LaunchedEffect(date) { if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(date)) vm.loadFlockDay(date) }
 
     fun i(t: String?) = t?.trim()?.toIntOrNull() ?: 0
     fun e(t: String?) = t?.trim()?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
-    val anything = vm.flockDay.any { i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || e(eggs[it.id]).signum() > 0 }
+    fun eggsTyped(id: Long) = e(egLarge[id]) + e(egMedium[id]) + e(egSmall[id]) + e(egCracked[id])
+    val anything = vm.flockDay.any { i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || eggsTyped(it.id).signum() > 0 }
 
     ScreenScaffold("Daily bird record", vm) {
         Text(
@@ -176,17 +180,25 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                     Text(f.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("Opening birds: ${f.opening}")
                     if (f.deaths + f.culled + f.sold + f.added > 0 || f.eggs != "0.00") {
-                        Text("Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}, eggs ${f.eggs.substringBefore('.')}.")
+                        Text("Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}; eggs ${f.eggs.substringBefore('.')} (L ${f.eggsLarge.substringBefore('.')}, M ${f.eggsMedium.substringBefore('.')}, S ${f.eggsSmall.substringBefore('.')}, cracked ${f.eggsCracked.substringBefore('.')}).")
                     }
-                    if (f.layingRate.isNotBlank()) Text("Laying rate that day: ${f.layingRate} percent. Mortality: ${f.mortality} percent.")
+                    if (f.productionRate.isNotBlank()) Text("Production rate that day: ${f.productionRate} percent (eggs per bird). Mortality: ${f.mortality} percent.")
                     if (f.waiting) Text("A record for this flock is already waiting for the CEO on this date.")
                     Field("${f.name} deaths", deaths[f.id].orEmpty(), { deaths = deaths + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} cause of death, for example heat or disease (optional)", cause[f.id].orEmpty(), { cause = cause + (f.id to it) })
                     Field("${f.name} culled", culled[f.id].orEmpty(), { culled = culled + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} birds sold", sold[f.id].orEmpty(), { sold = sold + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} birds added", added[f.id].orEmpty(), { added = added + (f.id to it) }, KeyboardType.Number)
-                    Field("${f.name} eggs collected", eggs[f.id].orEmpty(), { eggs = eggs + (f.id to it) }, KeyboardType.Decimal)
+                    Text("Eggs collected, by grade", fontWeight = FontWeight.Bold)
+                    Field("${f.name} large eggs", egLarge[f.id].orEmpty(), { egLarge = egLarge + (f.id to it) }, KeyboardType.Decimal)
+                    Field("${f.name} medium eggs", egMedium[f.id].orEmpty(), { egMedium = egMedium + (f.id to it) }, KeyboardType.Decimal)
+                    Field("${f.name} small eggs", egSmall[f.id].orEmpty(), { egSmall = egSmall + (f.id to it) }, KeyboardType.Decimal)
+                    Field("${f.name} cracked or broken eggs", egCracked[f.id].orEmpty(), { egCracked = egCracked + (f.id to it) }, KeyboardType.Decimal)
                     val closing = f.closing + i(added[f.id]) - i(deaths[f.id]) - i(culled[f.id]) - i(sold[f.id])
+                    if (eggsTyped(f.id).signum() > 0) {
+                        val rate = if (closing > 0) eggsTyped(f.id).multiply(java.math.BigDecimal(100)).divide(java.math.BigDecimal(closing), 1, java.math.RoundingMode.HALF_UP) else null
+                        Text("Total eggs: ${eggsTyped(f.id).stripTrailingZeros().toPlainString()}" + (if (rate != null) ". Production rate: $rate percent." else ""))
+                    }
                     Text("Closing birds once approved: $closing")
                 }
             }
@@ -194,11 +206,12 @@ fun RecordFlocksScreen(vm: AppViewModel) {
         Field("Note (optional)", note, { note = it })
         BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything) {
             val lines = vm.flockDay.filter {
-                i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || e(eggs[it.id]).signum() > 0
+                i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || eggsTyped(it.id).signum() > 0
             }.map {
                 JSONObject().put("flock_id", it.id).put("deaths", deaths[it.id].orEmpty()).put("cause", cause[it.id].orEmpty())
-                    .put("culled", culled[it.id].orEmpty()).put("sold", sold[it.id].orEmpty())
-                    .put("added", added[it.id].orEmpty()).put("eggs", eggs[it.id].orEmpty())
+                    .put("culled", culled[it.id].orEmpty()).put("sold", sold[it.id].orEmpty()).put("added", added[it.id].orEmpty())
+                    .put("eggs_large", egLarge[it.id].orEmpty()).put("eggs_medium", egMedium[it.id].orEmpty())
+                    .put("eggs_small", egSmall[it.id].orEmpty()).put("eggs_cracked", egCracked[it.id].orEmpty())
             }
             vm.submitFlockRecord(date, note, lines)
         }
