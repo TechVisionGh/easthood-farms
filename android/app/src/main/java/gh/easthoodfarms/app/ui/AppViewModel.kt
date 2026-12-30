@@ -23,6 +23,8 @@ import gh.easthoodfarms.app.data.ResetRequest
 import gh.easthoodfarms.app.data.TeamMember
 import gh.easthoodfarms.app.data.UnmatchedPayment
 import gh.easthoodfarms.app.data.Sale
+import gh.easthoodfarms.app.data.CreditSummary
+import gh.easthoodfarms.app.data.CreditSettings
 import gh.easthoodfarms.app.data.StaffDetail
 import gh.easthoodfarms.app.data.StaffRow
 import gh.easthoodfarms.app.location.TrackingService

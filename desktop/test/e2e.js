@@ -89,6 +89,13 @@ async function main() {
     await notice("Send a test email");
     await click("Send a test email");
     await notice("Test email sent to boss@example.com");
+    // Credit controls: the owner's who-owes summary and the per-customer limit.
+    await menu("Credit owed by customers");
+    await click("Credit limit & overdue settings");
+    await fill("Credit limit per customer (GHS, 0 for no limit)", "0");
+    await fill("Overdue after (days)", "30");
+    await click("Save");
+    await notice("New credit sales now follow these limits");
   });
 
   await step("CEO: team accounts", async () => {
