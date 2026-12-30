@@ -1,0 +1,38 @@
+{
+  "name": "easthood-farms-desktop",
+  "productName": "Easthood Farms",
+  "version": "1.0.0",
+  "description": "Easthood Farms for Windows: sales, stock, birds and staff records",
+  "author": "Tech Vision GH Digital Solution",
+  "homepage": "https://github.com/TechVisionGh/easthood-farms",
+  "private": true,
+  "main": "main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "playwright-core": "^1.60.0"
+  },
+  "build": {
+    "appId": "gh.easthoodfarms.desktop",
+    "productName": "Easthood Farms",
+    "files": ["main/**", "renderer/**", "config.json", "build/icon.png"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "Easthood-Farms-Setup-${version}.${ext}"
+    },
+    "publish": [{ "provider": "github", "owner": "TechVisionGh", "repo": "easthood-farms", "releaseType": "release" }]
+  }
+}

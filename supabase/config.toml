@@ -1,0 +1,13 @@
+# Supabase project configuration for Easthood Farms.
+# The app and the payment provider authenticate with their own credentials (bearer tokens and an
+# HMAC signature), so the platform's JWT check is turned off for these functions.
+project_id = "easthood-farms"
+
+[functions.api]
+verify_jwt = false
+
+[functions.payclaim-webhook]
+verify_jwt = false
+
+[functions.app-release]
+verify_jwt = false

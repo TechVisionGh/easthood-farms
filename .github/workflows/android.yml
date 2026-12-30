@@ -1,0 +1,123 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The ubuntu runner already ships the Android SDK and accepted licences.
+      - name: Accept SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        working-directory: .
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      # Fixed signing key. When the secrets EF_KEYSTORE_BASE64 and EF_KEYSTORE_PASSWORD exist, every build is
+      # signed with the same key, so each new APK installs over the old one. Without them the app still builds,
+      # as a test download only: nothing is published, because a random key would block in-place updates.
+      - name: Prepare signing key
+        id: signing
+        env:
+          EF_KEYSTORE_BASE64: ${{ secrets.EF_KEYSTORE_BASE64 }}
+          EF_KEYSTORE_PASSWORD: ${{ secrets.EF_KEYSTORE_PASSWORD }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          publish=true
+          if [ -n "$EF_KEYSTORE_BASE64" ] && [ -n "$EF_KEYSTORE_PASSWORD" ]; then
+            echo "$EF_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/easthood-farms.jks"
+            echo "EF_KEYSTORE_FILE=$RUNNER_TEMP/easthood-farms.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::The signing secrets EF_KEYSTORE_BASE64 and EF_KEYSTORE_PASSWORD are not set, so this APK is for testing only and is not published."
+            publish=false
+          fi
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::warning::The repository variable API_BASE_URL is not set, so this APK has no server address and is not published."
+            publish=false
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # Set the repository variable API_BASE_URL (Settings > Secrets and variables > Actions > Variables)
+      # to your Supabase function, https://YOUR-PROJECT-REF.supabase.co/functions/v1/api/v1/
+      - name: Build debug APK
+        env:
+          EF_KEYSTORE_PASSWORD: ${{ secrets.EF_KEYSTORE_PASSWORD }}
+        run: |
+          set +e
+          gradle assembleDebug -PversionCode=${{ github.run_number }} -PapiBaseUrl="${{ vars.API_BASE_URL }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          code=${PIPESTATUS[0]}
+          if [ "$code" != "0" ]; then
+            grep -E "^e: |error:|What went wrong" -A2 "$RUNNER_TEMP/build.log" | head -40 | while IFS= read -r l; do echo "::error::${l//%/ pct }"; done
+          fi
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easthood-farms-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK as a release
+        if: github.ref == 'refs/heads/main' && steps.signing.outputs.publish == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk easthood-farms.apk
+          gh release delete latest-apk --yes --cleanup-tag || true
+          gh release create latest-apk easthood-farms.apk --title "Easthood Farms test APK" --notes "Debug build for testing. Built from commit ${GITHUB_SHA::7}." --prerelease
+
+      # In-app updates: upload the APK to the public "apk" bucket through the app-release function,
+      # then publish latest.json. The app reads it and offers "Update now". Needs the secret EF_RELEASE_TOKEN.
+      - name: Publish in-app update
+        if: github.ref == 'refs/heads/main' && steps.signing.outputs.publish == 'true'
+        env:
+          RELEASE_TOKEN: ${{ secrets.EF_RELEASE_TOKEN }}
+          API_BASE: ${{ vars.API_BASE_URL }}
+          RUN_NUMBER: ${{ github.run_number }}
+        shell: bash
+        working-directory: .
+        run: |
+          set +e
+          fail() { echo "::error::$1"; exit 1; }
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::warning::EF_RELEASE_TOKEN is not set, so this build was not offered as an in-app update."
+            exit 0
+          fi
+          host=$(echo "$API_BASE" | sed -E 's#^(https://[^/]+)/.*#\1#')
+          fn="$host/functions/v1/app-release"
+          code=$RUN_NUMBER
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          [ -f "$apk" ] || fail "APK not found at $apk"
+          sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          size=$(stat -c%s "$apk")
+          resp=$(curl -sS -m 60 -X POST "$fn?action=sign" -H "x-release-token: $RELEASE_TOKEN" -H 'Content-Type: application/json' -d "{\"version_code\":$code}" 2>&1)
+          upload=$(echo "$resp" | jq -r '.upload_url // empty' 2>/dev/null)
+          [ -n "$upload" ] || fail "sign failed for $fn: ${resp:0:300}"
+          out=$(curl -sS -m 300 -X PUT "$upload" -H 'Content-Type: application/vnd.android.package-archive' -H 'x-upsert: true' --data-binary @"$apk" -w ' HTTP %{http_code}' 2>&1)
+          case "$out" in *"HTTP 200"*|*"HTTP 201"*) ;; *)
+            out2=$(curl -sS -m 300 -X PUT "$upload" -H 'x-upsert: true' -F 'cacheControl=3600' -F "file=@$apk;type=application/vnd.android.package-archive" -w ' HTTP %{http_code}' 2>&1)
+            case "$out2" in *"HTTP 200"*|*"HTTP 201"*) ;; *) fail "upload failed. raw: ${out:0:200} | multipart: ${out2:0:200}";; esac;;
+          esac
+          pub=$(curl -sS -m 60 -X POST "$fn?action=publish" -H "x-release-token: $RELEASE_TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"version_code\":$code,\"version_name\":\"1.0.$code\",\"sha256\":\"$sha\",\"size\":$size,\"notes\":\"Built from commit ${GITHUB_SHA::7}.\"}" 2>&1)
+          echo "$pub" | jq -e '.ok == true' >/dev/null 2>&1 || fail "publish failed: ${pub:0:300}"
+          echo "::notice::In-app update published: build $code"

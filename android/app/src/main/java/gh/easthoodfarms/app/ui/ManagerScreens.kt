@@ -1,0 +1,180 @@
+package gh.easthoodfarms.app.ui
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+private fun eventLabel(kind: String) = when (kind) {
+    "POSITION" -> "Position"
+    "PERMISSION_GRANTED" -> "Permission granted"
+    "PERMISSION_DENIED" -> "Location blocked on the phone"
+    "POSITION_UNAVAILABLE" -> "Position unavailable"
+    else -> kind
+}
+
+// ------------------------------------------------------------------ list
+
+@Composable
+fun StaffListScreen(vm: AppViewModel) {
+    LaunchedEffect(Unit) { vm.loadStaff() }
+    val pendingKyc = vm.staff.count { it.kycStatus == "PENDING" }
+
+    val isCeo = vm.me?.role == "CEO"
+    ScreenScaffold(if (isCeo) "CEO home" else "Cashiers", vm, showBack = false) {
+        if (!isCeo) MyShiftSection(vm)
+        Section("Manage") {
+            BigButton(if (isCeo) "Stock: approve and load" else "Stock: record and view") { vm.go(Screen.Stock) }
+            BigButton(if (isCeo) "Birds: flocks and daily counts" else "Birds: daily count and deaths", secondary = true) { vm.go(Screen.Flocks) }
+            BigButton("Expenditure", secondary = true) { vm.go(Screen.Expenses) }
+            BigButton("Credit owed by customers", secondary = true) { vm.go(Screen.CreditList) }
+            BigButton("Download reports", secondary = true) { vm.go(Screen.Reports) }
+            if (isCeo) BigButton("Products and prices", secondary = true) { vm.go(Screen.Products) }
+            if (isCeo) BigButton("Payments setup (Pay and Claim)", secondary = true) { vm.go(Screen.PaymentsSetup) }
+            BigButton("Team and accounts", secondary = true) { vm.go(Screen.Team) }
+            BigButton("Unmatched payments", secondary = true) { vm.go(Screen.Unmatched) }
+            if (isCeo) BigButton("Password reset requests", secondary = true) { vm.go(Screen.ResetRequests) }
+            if (isCeo) BigButton("Email setup", secondary = true) { vm.go(Screen.EmailSetup) }
+        }
+        if (pendingKyc > 0) Text("$pendingKyc KYC submission${if (pendingKyc > 1) "s" else ""} waiting for your review.", fontWeight = FontWeight.Bold)
+        if (vm.staff.isEmpty() && !vm.busy) {
+            Text(if (isCeo) "There are no managers or cashiers yet. Open Team and accounts to add them."
+                 else "No cashiers are assigned to you yet.")
+        }
+        vm.staff.forEach { r ->
+            val isMgr = r.role == "MANAGER"
+            val who = if (isMgr) "Manager ${r.name}" else r.name
+            val summary = "$who. ${if (r.onShift) "On shift" else "Off shift"}. ${r.state}." +
+                (if (isMgr) "" else " KYC ${kycLabel(r.kycStatus)}.") + " Last event ${prettyTime(r.lastEventAt)}."
+            Card(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { vm.go(Screen.StaffDetailScreen(r.id)) }
+                .semantics { contentDescription = "$summary Double tap to open." }) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(who, fontWeight = FontWeight.Bold)
+                    Text(if (r.onShift) "On shift since ${prettyTime(r.clockInAt)}" else "Off shift")
+                    Text("Location: ${r.state}${if (!r.consent) " (not consented)" else ""}")
+                    if (!isMgr) Text("KYC: ${kycLabel(r.kycStatus)}")
+                    Text("Last event: ${prettyTime(r.lastEventAt)}")
+                }
+            }
+        }
+        BigButton("Refresh", secondary = true) { vm.loadStaff() }
+        AppLockToggle(vm)
+        BigButton("Sign out", secondary = true) { vm.logout() }
+    }
+}
+
+// ------------------------------------------------------------------ detail and KYC review
+
+@Composable
+fun StaffDetailScreen(vm: AppViewModel, id: Long) {
+    LaunchedEffect(id) { vm.loadStaffDetail(id) }
+    val detail = vm.staffDetail?.takeIf { it.row.id == id }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by rememberSaveable { mutableStateOf("") }
+    var photo by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+
+    ScreenScaffold(detail?.row?.name ?: "Staff member", vm) {
+        if (detail == null) { Text("Loading..."); return@ScreenScaffold }
+        val row = detail.row
+
+        Section("Right now") {
+            Text(row.state, fontWeight = FontWeight.Bold)
+            if (row.role != "MANAGER") Text("KYC: ${kycLabel(row.kycStatus)}")
+            val pos = row.lastPosition
+            if (pos != null) {
+                Text("Last known position: ${pos.latitude}, ${pos.longitude} at ${prettyTime(pos.at)}" +
+                    (pos.accuracyM?.let { ", accuracy about ${it.toInt()} m" } ?: ""))
+                BigButton("Open in Maps", secondary = true) {
+                    val uri = Uri.parse("geo:${pos.latitude},${pos.longitude}?q=${pos.latitude},${pos.longitude}(${Uri.encode(row.name)})")
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }
+            } else Text("No position received yet.")
+        }
+
+        detail.kyc?.let { kyc ->
+            Section("KYC") {
+                Text("Status: ${kycLabel(kyc.status)}")
+                Text("Legal name: ${kyc.legalName}")
+                Text("Date of birth: ${kyc.dateOfBirth ?: "-"}")
+                Text("Address: ${kyc.address}")
+                Text("Emergency contact: ${kyc.emergencyContact}")
+                Text("${kyc.idType} number: " + (vm.revealedId ?: "ends in ${kyc.idLast4}"))
+                BigButton("Show full ID number (this is logged)", secondary = true) { vm.revealId(id) }
+                BigButton("View ID photo", secondary = true) {
+                    scope.launch { vm.loadKycImage(id, "id")?.let { photo = "ID photo" to it } }
+                }
+                BigButton("View selfie", secondary = true) {
+                    scope.launch { vm.loadKycImage(id, "selfie")?.let { photo = "Selfie" to it } }
+                }
+                if (kyc.status == "PENDING") {
+                    Field("Note (required if you reject)", note, { note = it })
+                    BigButton("Approve", enabled = !vm.busy) { vm.decideKyc(id, true, note) }
+                    BigButton("Reject", danger = true, enabled = !vm.busy && note.isNotBlank()) { vm.decideKyc(id, false, note) }
+                }
+            }
+        }
+
+        Section("Shifts") {
+            if (detail.shifts.isEmpty()) Text("No shifts yet.")
+            detail.shifts.forEach {
+                Text("${prettyTime(it.clockInAt)} to ${if (it.clockOutAt != null) prettyTime(it.clockOutAt) else "still on shift"} (${minutesLabel(it.minutes)})")
+            }
+        }
+
+        Section("Location events (latest 100)") {
+            if (detail.events.isEmpty()) Text("No location events yet.")
+            detail.events.take(100).forEach {
+                val where = if (it.latitude != null) " ${it.latitude}, ${it.longitude}" else ""
+                Text("${prettyTime(it.at)}: ${eventLabel(it.kind)}$where")
+            }
+            Text(
+                "Gaps mean the phone was not sending: the app closed, no signal, battery saver, or location off. " +
+                    "A gap alone does not prove the person was away."
+            )
+        }
+
+        photo?.let { shown ->
+            val title = shown.first
+            val bytes = shown.second
+            val bmp = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+            AlertDialog(
+                onDismissRequest = { photo = null },
+                confirmButton = { TextButton(onClick = { photo = null }) { Text("Close") } },
+                title = { Text(title) },
+                text = {
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = "$title of ${row.name}",
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp))
+                    } else Text("The photo could not be shown.")
+                },
+            )
+        }
+    }
+}

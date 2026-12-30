@@ -1,0 +1,16 @@
+# Secrets and local files. Never commit these.
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+local.properties
+supabase/.temp/
+supabase/.branches/
+node_modules/
+.gradle/
+build/
+.idea/
+*.apk
+deno.lock
+desktop/dist/

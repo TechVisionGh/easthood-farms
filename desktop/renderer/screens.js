@@ -1,0 +1,884 @@
+// Every screen of the Android app, for the desktop. Names and wording match the Kotlin screens.
+import { html, useEffect, useRef, useState } from "./vendor/htm-preact.js";
+import * as V from "./vm.js";
+import {
+  amount, beforeDot, cents, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
+  requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
+} from "./format.js";
+import {
+  Actions, Btn, Card, Check, Dialog, Field, Grid, KeyValue, Logo, Page, Picker, Radios, Section, ShowToggle, useForm, useLoad,
+} from "./ui.js";
+const { vm } = V;
+const free = () => vm.busy === 0;
+const ROLES = [["CASHIER", "Cashier"], ["MANAGER", "Manager"], ["CEO", "CEO"]];
+const form = (submit) => (e) => { e.preventDefault(); submit(); };
+
+// ------------------------------------------------------------------ sign in
+
+function Login() {
+  const b = vm.boot ?? {};
+  const [v, bind, , set] = useForm({ username: b.lastUsername ?? "", password: "", role: b.lastRole ?? "CASHIER" });
+  const ready = free() && v.username.trim() && v.password && b.configured;
+  return html`<${Page} title="Easthood Farms" showBack=${false}>
+    <div class="narrow">
+      <div class="center"><${Logo} size="112" described /><p>Poultry farm sales and records</p></div>
+      ${!b.configured && html`<p class="error">This build has no server address yet. Rebuild the app with your backend address (see README).</p>`}
+      <form onSubmit=${form(() => ready && V.login(v.username, v.password, v.role))}>
+        <${Radios} legend="Sign in as" options=${ROLES} value=${v.role} onChange=${(role) => set({ role })} />
+        <${Field} label="Username" ...${bind("username")} autocomplete="username" />
+        <${Field} label="Password" type="password" ...${bind("password")} autocomplete="current-password" />
+        <${Actions}><${Btn} submit enabled=${ready}>Sign in<//><//>
+      </form>
+      <${Actions}>
+        <${Btn} secondary onClick=${() => V.go("ForgotPassword")}>Forgot my password<//>
+        <${Btn} secondary onClick=${() => V.go("ResetWithCode")}>I have a reset code<//>
+      <//>
+      <p class="hint">You stay signed in on this computer until you choose Sign out. Each account works on one device at a time, so signing in here signs you out on your phone.</p>
+      <p class="hint">App version ${b.version}</p>
+    </div><//>`;
+}
+
+function ForgotPassword() {
+  const [v, bind, , set] = useForm({ username: "", role: "CASHIER" });
+  const ceo = v.role === "CEO";
+  return html`<${Page} title="Forgot my password"><div class="narrow">
+    <${Radios} legend="Who are you?" options=${ROLES} value=${v.role} onChange=${(role) => set({ role })} />
+    <p>${ceo ? "A reset code will be emailed to the recovery email saved in Email setup. It works for 30 minutes."
+      : "Your request goes to the CEO. Nothing is sent until the CEO approves it. The CEO then gives you a code to use under I have a reset code."}</p>
+    <${Field} label="Username" ...${bind("username")} />
+    <${Actions}>
+      <${Btn} enabled=${free() && v.username.trim()} onClick=${() => V.forgotPassword(v.username, v.role)}>${ceo ? "Email me a code" : "Ask the CEO to approve"}<//>
+      <${Btn} secondary onClick=${() => { V.back(); V.go("ResetWithCode"); }}>I already have a code<//>
+    <//></div><//>`;
+}
+
+function ResetWithCode() {
+  const [v, bind] = useForm({ username: "", code: "", password: "" });
+  const [show, setShow] = useState(false);
+  return html`<${Page} title="Reset with a code"><div class="narrow">
+    <p>Enter your username, the code you were given and a new password of at least 10 characters.</p>
+    <${Field} label="Username" ...${bind("username")} />
+    <${Field} label="Reset code (like ABCD-2345)" ...${bind("code")} />
+    <${Field} label="New password" type=${show ? "text" : "password"} ...${bind("password")} autocomplete="new-password" />
+    <${ShowToggle} checked=${show} onChange=${setShow} />
+    <${Actions}><${Btn} enabled=${free() && v.username.trim() && v.code.trim() && v.password.length >= 10}
+      onClick=${() => V.resetWithCode(v.username, v.code, v.password)}>Change password<//><//></div><//>`;
+}
+
+// ------------------------------------------------------------------ my work: KYC, consent, clock in
+
+const LocationHelp = () => html`<${Btn} secondary onClick=${() => ef.openLocationSettings()}>Open Windows location settings<//>`;
+const everyMinutes = () => Math.max(1, Math.floor(vm.me.policy.ping_interval_seconds / 60));
+
+function AppLockToggle() {
+  if (!vm.boot?.lockAvailable) return null;
+  return html`<${Section} title="App lock">
+    <p>Ask for Windows Hello (fingerprint, face or PIN) when the app is opened, or when you come back after a short time away.</p>
+    <${Check} label="Lock with Windows Hello" checked=${vm.lockOn} onChange=${V.turnLock} /><//>`;
+}
+
+function CashierHome() {
+  const { me } = vm;
+  const ready = me.kyc.status === "APPROVED" && me.location_consent;
+  return html`<${Page} title=${`My work, ${me.user.name}`} showBack=${false}>
+    <p>Before you can sell: your KYC is approved, location sharing is allowed, and you are clocked in.</p>
+    <${Grid}>
+      <${Section} title="1. KYC">
+        <p>Status: ${kycLabel(me.kyc.status)}</p>
+        ${me.kyc.note && html`<p>Reviewer note: ${me.kyc.note}</p>`}
+        ${me.kyc.status === "NOT_SUBMITTED" && html`<${Btn} onClick=${() => V.go("Kyc")}>Start KYC<//>`}
+        ${me.kyc.status === "REJECTED" && html`<${Btn} onClick=${() => V.go("Kyc")}>Fix and resubmit KYC<//>`}
+        ${me.kyc.status === "PENDING" && html`<p>Your manager is reviewing it.</p>`}
+      <//>
+      <${Section} title="2. Location sharing">
+        <p>While you are clocked in, this app records this computer's location about every ${everyMinutes()} minutes, and says so in the side menu so you always know. It stops when you clock out. You can turn it off, but then you cannot clock in.</p>
+        <p>Status: ${me.location_consent ? "Allowed" : "Not allowed"}</p>
+        ${me.location_consent
+          ? html`<${Btn} secondary enabled=${!me.clocked_in && free()} onClick=${() => V.setConsent(false)}>Turn location sharing off<//>
+              ${me.clocked_in && html`<p>Clock out first if you want to turn it off.</p>`}`
+          : html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
+        <${LocationHelp} />
+      <//>
+      <${Section} title="3. Clock in">
+        ${me.clocked_in
+          ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p>
+              <${Btn} onClick=${V.showPos}>Go to POS<//><${Btn} secondary enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
+          : html`${!ready && html`<p>Finish steps 1 and 2 first.</p>`}
+              <${Btn} enabled=${ready && free()} onClick=${V.clockIn}>Clock in<//>`}
+      <//>
+      <${AppLockToggle} />
+    <//><//>`;
+}
+
+/** Clock in and out for managers. Their shift and location are visible to the CEO. */
+function MyShift() {
+  const { me } = vm;
+  return html`<${Section} title="My shift">
+    <p>Your clock in and clock out times, and this computer's location while you are clocked in, are visible to the CEO. The location is recorded about every ${everyMinutes()} minutes, and the side menu says so while it runs.</p>
+    <p>Location sharing: ${me.location_consent ? "Allowed" : "Not allowed"}</p>
+    ${!me.location_consent && html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
+    ${me.clocked_in
+      ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p><${Btn} enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
+      : html`${!me.location_consent && html`<p>Allow location sharing first, then you can clock in.</p>`}
+          <${Btn} enabled=${me.location_consent && free()} onClick=${V.clockIn}>Clock in<//>`}
+    ${me.location_consent && !me.clocked_in && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setConsent(false)}>Turn location sharing off<//>`}
+    <${LocationHelp} /><//>`;
+}
+
+// ------------------------------------------------------------------ KYC form
+
+/** Straightens the picture, shrinks it to at most 1600 pixels and makes a JPEG, like the phone app. */
+async function toJpeg(source) {
+  const bmp = await createImageBitmap(source, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+}
+
+function Camera({ title, onPhoto, onClose }) {
+  const video = useRef();
+  const [state, setState] = useState("Starting the camera.");
+  useEffect(() => {
+    let stream, gone = false;
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1600 } } }).then(async (s) => {
+      stream = s;
+      if (gone) return s.getTracks().forEach((t) => t.stop());
+      video.current.srcObject = s;
+      await video.current.play();
+      setState("The camera is on.");
+    }).catch(() => setState("The camera could not be opened. Close this and choose a picture file instead."));
+    return () => { gone = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  return html`<${Dialog} title=${title} onClose=${onClose}>${(close) => html`
+    <p role="status">${state}</p>
+    <video ref=${video} muted playsinline aria-label="Camera picture"></video>
+    <${Actions}>
+      <${Btn} enabled=${state === "The camera is on."} onClick=${async () => { onPhoto(await toJpeg(video.current)); close(); }}>Take photo<//>
+      <${Btn} secondary onClick=${close}>Cancel<//>
+    <//>`}<//>`;
+}
+
+function PhotoPicker({ title, photo, onPhoto }) {
+  const [camera, setCamera] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const file = useRef();
+  useEffect(() => {
+    if (!photo) return;
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+  const added = (blob) => { onPhoto(blob); V.say(`${title}: photo added.`); };
+  return html`<${Section} title=${title}>
+    <p>${photo ? "Photo added." : "No photo yet."}</p>
+    ${photo && preview && html`<img class="photo" src=${preview} alt=${`${title}, as it will be sent`} />`}
+    <${Btn} secondary onClick=${() => setCamera(true)}>Take photo with the camera<//>
+    <${Btn} secondary onClick=${() => file.current.click()}>Choose a picture file<//>
+    <input type="file" accept="image/*" hidden ref=${file} aria-label=${title} onChange=${async (e) => {
+      const f = e.currentTarget.files[0];
+      e.currentTarget.value = "";
+      if (!f) return;
+      try { added(await toJpeg(f)); } catch { V.say("That file could not be read as a picture. Choose a JPEG or PNG."); }
+    }} />
+    ${camera && html`<${Camera} title=${title} onPhoto=${added} onClose=${() => setCamera(false)} />`}<//>`;
+}
+
+function Kyc() {
+  const [v, bind, , set] = useForm({
+    legal_name: "", date_of_birth: "", residential_address: "", emergency_contact_name: "", emergency_contact_phone: "",
+    id_type: "Ghana Card", id_number: "",
+  });
+  const [idPhoto, setId] = useState(null);
+  const [selfie, setSelfie] = useState(null);
+  const complete = Object.values(v).every((x) => x.trim()) && idPhoto && selfie;
+  const submit = async () => {
+    const fields = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]));
+    V.submitKyc(fields, new Uint8Array(await idPhoto.arrayBuffer()), new Uint8Array(await selfie.arrayBuffer()));
+  };
+  return html`<${Page} title="KYC details">
+    <p>Your manager reviews this. The ID number is stored encrypted, and the photos can be seen only by your supervisors.</p>
+    <${Grid}><${Section} title="Your details">
+      <${Field} label="Full legal name" ...${bind("legal_name")} />
+      <${Field} label="Date of birth (YYYY-MM-DD)" ...${bind("date_of_birth")} />
+      <${Field} label="Residential address" ...${bind("residential_address")} />
+      <${Field} label="Emergency contact name" ...${bind("emergency_contact_name")} />
+      <${Field} label="Emergency contact phone" type="tel" ...${bind("emergency_contact_phone")} />
+      <${Radios} legend="ID type" options=${["Ghana Card", "Voter ID", "Passport"].map((t) => [t, t])} value=${v.id_type} onChange=${(id_type) => set({ id_type })} />
+      <${Field} label="ID number" ...${bind("id_number")} />
+    <//>
+    <${PhotoPicker} title="Photo of the ID (front)" photo=${idPhoto} onPhoto=${setId} />
+    <${PhotoPicker} title="Selfie" photo=${selfie} onPhoto=${setSelfie} /><//>
+    ${!complete && html`<p>Fill in every field and add both photos to continue.</p>`}
+    <${Actions}><${Btn} enabled=${complete && free()} onClick=${submit}>Submit for review<//><//><//>`;
+}
+
+// ------------------------------------------------------------------ till
+
+const Row = ({ onClick, title, children }) =>
+  html`<li><button class="row" onClick=${onClick}><strong>${title}</strong>${children}</button></li>`;
+
+function Pos() {
+  useLoad(V.loadSales);
+  return html`<${Page} title="Point of sale">
+    <p>On shift since ${prettyTime(vm.me.clock_in_at)}.</p>
+    <${Actions}>
+      <${Btn} onClick=${() => V.go("NewSale")}>New sale<//>
+      <${Btn} secondary onClick=${() => V.go("CreditList")}>Credit customers: record a payment<//>
+      <${Btn} secondary enabled=${free()} onClick=${V.clockOut}>Clock out<//>
+    <//>
+    <h2>This shift</h2>
+    ${vm.sales.length === 0 && free() && html`<p>No sales yet this shift.</p>`}
+    <ul class="rows">${vm.sales.map((s) => html`<${Row} key=${s.id} title=${s.reference} onClick=${() => V.go(s.is_credit ? "CreditDetail" : "SaleDetail", { id: s.id })}>
+      <span>GHS ${s.total}, ${statusLabel(s.status)}</span><//>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${V.loadSales}>Refresh list<//><//><//>`;
+}
+
+function NewSale() {
+  useLoad(V.loadProducts);
+  const [q, setQ] = useState({});
+  const [v, bind] = useForm({ customer: "", phone: "" });
+  const [credit, setCredit] = useState(false);
+  const picked = vm.products.filter((p) => amount(q[p.id]) > 0);
+  const total = picked.reduce((sum, p) => sum + times(amount(q[p.id]), amount(p.price)), 0);
+  const bad = Object.values(q).some((t) => t.trim() && cents(t) === null);
+  return html`<${Page} title="New sale">
+    <p>Choose what the customer is buying. Prices are set by the CEO and only stock the CEO approved is listed.</p>
+    ${vm.products.length === 0 && free() && html`<p><strong>There is nothing in stock to sell right now. Ask your manager to record stock and the CEO to approve it.</strong></p>`}
+    <${Grid}>${vm.products.map((p) => html`<${Card} key=${p.id} title=${p.name}>
+      <p>GHS ${p.price} per ${p.unit}. ${p.available} ${p.unit} in stock.</p>
+      <${Field} label=${`Quantity of ${p.name} (${p.unit})`} mode="decimal" value=${q[p.id] ?? ""} onInput=${(t) => setQ((o) => ({ ...o, [p.id]: t }))} /><//>`)}<//>
+    <p class="total" role="status">Total: GHS ${two(total)}</p>
+    ${bad && html`<p class="error">A quantity is not a number.</p>`}
+    <div class="narrow left">
+      <${Check} label="Credit sale: the customer pays later" checked=${credit} onChange=${setCredit} />
+      <${Field} label=${credit ? "Customer name (required)" : "Customer name (optional)"} ...${bind("customer")} />
+      <${Field} label=${credit ? "Customer phone (required)" : "Customer phone (optional)"} type="tel" ...${bind("phone")} />
+      ${credit && html`<p>The goods are recorded as owed. You can record the customer's payments later under Credit customers.</p>`}
+      <${Actions}><${Btn} enabled=${total > 0 && !bad && free() && (!credit || (v.customer.trim() && v.phone.trim()))}
+        onClick=${() => V.createSale(picked.map((p) => ({ product_id: p.id, quantity: q[p.id].trim() })), v.customer, v.phone, credit)}>
+        ${credit ? "Record credit sale" : "Continue to payment"}<//><//>
+    </div><//>`;
+}
+
+// ------------------------------------------------------------------ sale and payment
+
+const Items = ({ sale }) => html`<ul class="plain">${sale.items.map((i, n) =>
+  html`<li key=${n}>${i.description}: ${i.quantity} x ${i.unit_price} = ${i.line_total}</li>`)}</ul>`;
+
+function SaleDetail({ id }) {
+  useLoad(() => V.loadSale(id), [id]);
+  const sale = vm.sale?.id === id ? vm.sale : null;
+  const pending = V.pendingPayment(sale);
+  const code = pending?.method === "MOMO_REFERENCE" ? pending.code : null;
+  // While a code is waiting, keep asking our own server. It learns about the payment from the webhook.
+  useEffect(() => (code ? V.pollWhilePending(id) : undefined), [code, id]);
+  if (!sale) return html`<${Page} title="Sale"><p>Loading sale...</p><//>`;
+  return html`<${Page} title=${sale.reference}>
+    <p class="total">Status: ${statusLabel(sale.status)}</p>
+    <${Grid}>
+      <${Section} title="Items"><${Items} sale=${sale} />
+        <${KeyValue} rows=${[["Total (GHS)", sale.total], ["Paid (GHS)", sale.paid], ["Still due (GHS)", sale.outstanding]]} /><//>
+      ${sale.status === "OPEN" && (code ? html`<${MomoCode} sale=${sale} payment=${pending} />`
+        : pending ? html`<${Section} title="Checking payment">
+            <p>A Mobile Money transaction ID is being checked with the provider. Refresh in a moment.</p>
+            <${Btn} secondary onClick=${() => V.loadSale(id)}>Refresh<//><//>`
+        : html`<${PaymentChoices} sale=${sale} />`)}
+      ${sale.payments.length > 0 && html`<${Section} title="Payment attempts"><ul class="plain">${sale.payments.map((p) => html`<li key=${p.id}>
+        <strong>${methodLabel(p.method)}: GHS ${p.amount} (${statusLabel(p.status)})</strong>
+        ${p.method === "CASH" && html`<br />Received ${p.amount_tendered}, change ${p.change_given}`}
+        ${p.failure_reason && html`<br />${p.failure_reason}`}</li>`)}</ul><//>`}
+    <//>
+    ${sale.status === "PAID" && html`<${Actions}><${Btn} onClick=${() => V.go("Receipt", { id })}>Open receipt<//><//>`}<//>`;
+}
+
+function MomoCode({ sale, payment }) {
+  const number = vm.me.policy.receiving_number || "the shop's MoMo number";
+  return html`<${Section} title="Waiting for Mobile Money payment">
+    <p>Tell the customer: send GHS ${payment.amount} by MTN MoMo or Telecel Cash to ${number}, and type this code as the reference.</p>
+    <p class="code"><span aria-hidden="true">${payment.code}</span><span class="sr">Reference code: ${payment.code.split("").join(", ")}</span></p>
+    <p>Valid until ${prettyTime(payment.expires_at)}. It works only for this exact amount. This screen updates by itself. Do not hand over goods until it says Paid.</p>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.recheckMomo(sale.id)}>Check now<//>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.cancelMomo(sale.id)}>Cancel code<//><//>`;
+}
+
+function PaymentChoices({ sale }) {
+  const [v, bind, , set] = useForm({ tendered: "", txn: "" });
+  const got = cents(v.tendered);
+  const due = amount(sale.outstanding);
+  const change = got === null ? "Change to give: enter the amount received."
+    : got < due ? `Not enough. Still short by GHS ${two(due - got)}.` : `Change to give: GHS ${two(got - due)}`;
+  const cashReady = got !== null && got >= due && free();
+  return html`
+    <${Section} title="Pay with cash"><form onSubmit=${form(() => cashReady && V.payCash(sale.id, v.tendered.trim()))}>
+      <${Field} label="Amount received (GHS)" mode="decimal" ...${bind("tendered")} />
+      <p role="status">${change}</p>
+      <${Btn} submit enabled=${cashReady}>Record cash payment<//></form><//>
+    <${Section} title="Pay with Mobile Money (customer uses a code)">
+      <p>Creates a one-time code for GHS ${sale.outstanding}. The customer sends the money with the code as the reference, and this screen confirms it automatically.</p>
+      <${Btn} enabled=${free()} onClick=${() => V.startMomoCode(sale.id)}>Get Mobile Money code<//><//>
+    <${Section} title="Customer already paid by Mobile Money (manual)">
+      <p>Use this when the customer paid without a code. Type the transaction ID from their MoMo message. The system checks it with the provider; typing an ID does not by itself mark anything paid.</p>
+      <${Field} label="Transaction ID (digits only)" mode="numeric" value=${v.txn} onInput=${(t) => set({ txn: t.replace(/\D/g, "") })} />
+      <${Btn} enabled=${v.txn.length >= 6 && free()} onClick=${() => V.claimMomo(sale.id, v.txn)}>Verify and record payment<//><//>
+    <${Section} title="Cancel"><p>The goods go back into stock.</p>
+      <${Btn} secondary enabled=${free()} onClick=${() => V.cancelSale(sale.id)}>Cancel this sale<//><//>`;
+}
+
+function Receipt({ id }) {
+  useLoad(() => V.loadSale(id), [id]);
+  const sale = vm.sale?.id === id ? vm.sale : null;
+  if (sale?.status !== "PAID") return html`<${Page} title="Receipt"><p>Receipts are available for paid sales only.</p><//>`;
+  const text = receiptText(sale);
+  return html`<${Page} title="Receipt">
+    <section class="card receipt" aria-label="Easthood Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
+    <${Actions}>
+      <${Btn} onClick=${V.print}>Print receipt<//>
+      <${Btn} secondary onClick=${() => V.copy(text, "Receipt copied. Paste it into WhatsApp, a text message or an email.")}>Copy receipt to share<//>
+      <${Btn} secondary onClick=${() => V.saveReceipt(sale, text)}>Save receipt as a file<//>
+      <${Btn} secondary onClick=${V.showPos}>Back to POS<//>
+    <//><//>`;
+}
+
+// ------------------------------------------------------------------ CEO and manager home
+
+function StaffList() {
+  useLoad(V.loadStaff);
+  const waiting = vm.staff.filter((s) => s.kyc_status === "PENDING").length;
+  return html`<${Page} title=${vm.isCeo ? "CEO home" : "Cashiers"} showBack=${false}>
+    ${!vm.isCeo && html`<${Grid}><${MyShift} /><//>`}
+    ${waiting > 0 && html`<p><strong>${waiting} KYC submission${waiting > 1 ? "s" : ""} waiting for your review.</strong></p>`}
+    <h2>${vm.isCeo ? "Managers and cashiers" : "Your cashiers"}</h2>
+    ${vm.staff.length === 0 && free() && html`<p>${vm.isCeo ? "There are no managers or cashiers yet. Open Team and accounts to add them." : "No cashiers are assigned to you yet."}</p>`}
+    <ul class="rows">${vm.staff.map((r) => {
+      const manager = r.role === "MANAGER";
+      return html`<${Row} key=${r.id} title=${manager ? `Manager ${r.name}` : r.name} onClick=${() => V.go("StaffDetail", { id: r.id })}>
+        <span>${r.on_shift ? `On shift since ${prettyTime(r.clock_in_at)}` : "Off shift"}. </span>
+        <span>Location: ${r.state}${r.location_consent ? "" : " (not consented)"}. </span>
+        ${!manager && html`<span>KYC: ${kycLabel(r.kyc_status)}. </span>`}
+        <span>Last event: ${prettyTime(r.last_event_at)}.</span><//>`;
+    })}</ul>
+    <${Actions}><${Btn} secondary onClick=${V.loadStaff}>Refresh<//><//>
+    <${Grid}><${AppLockToggle} /><//><//>`;
+}
+
+function StaffDetail({ id }) {
+  useLoad(() => V.loadStaffDetail(id), [id]);
+  const [note, setNote] = useState("");
+  const [photo, setPhoto] = useState(null);
+  const d = vm.staffDetail?.id === id ? vm.staffDetail : null;
+  if (!d) return html`<${Page} title="Staff member"><p>Loading...</p><//>`;
+  const { kyc, last_position: pos } = d;
+  const view = async (which, title) => { const url = await V.loadKycImage(id, which); if (url) setPhoto({ title, url }); };
+  return html`<${Page} title=${d.name}>
+    <${Grid}>
+      <${Section} title="Right now"><p><strong>${d.state}</strong></p>
+        ${d.role !== "MANAGER" && html`<p>KYC: ${kycLabel(d.kyc_status)}</p>`}
+        ${pos ? html`<p>Last known position: ${pos.latitude}, ${pos.longitude} at ${prettyTime(pos.at)}${pos.accuracy_m != null ? `, accuracy about ${Math.round(pos.accuracy_m)} m` : ""}</p>
+          <${Btn} secondary onClick=${() => V.openMap(pos.latitude, pos.longitude)}>Open in Maps<//>` : html`<p>No position received yet.</p>`}<//>
+      ${kyc && html`<${Section} title="KYC">
+        <p>Status: ${kycLabel(kyc.status)}</p><p>Legal name: ${kyc.legal_name}</p><p>Date of birth: ${kyc.date_of_birth ?? "-"}</p>
+        <p>Address: ${kyc.address}</p><p>Emergency contact: ${kyc.emergency_contact}</p>
+        <p>${kyc.id_type} number: ${vm.revealedId ?? `ends in ${kyc.id_last4}`}</p>
+        <${Btn} secondary enabled=${free()} onClick=${() => V.revealId(id)}>Show full ID number (this is logged)<//>
+        <${Btn} secondary enabled=${free()} onClick=${() => view("id", "ID photo")}>View ID photo<//>
+        <${Btn} secondary enabled=${free()} onClick=${() => view("selfie", "Selfie")}>View selfie<//>
+        ${kyc.status === "PENDING" && html`
+          <${Field} label="Note (required if you reject)" value=${note} onInput=${setNote} />
+          <${Btn} enabled=${free()} onClick=${() => V.decideKyc(id, true, note)}>Approve<//>
+          <${Btn} danger enabled=${free() && note.trim()} onClick=${() => V.decideKyc(id, false, note)}>Reject<//>`}<//>`}
+      <${Section} title="Shifts">${d.shifts.length === 0 && html`<p>No shifts yet.</p>`}
+        <ul class="plain">${d.shifts.map((s, n) => html`<li key=${n}>${prettyTime(s.clock_in_at)} to ${s.clock_out_at ? prettyTime(s.clock_out_at) : "still on shift"} (${minutesLabel(s.minutes)})</li>`)}</ul><//>
+      <${Section} title="Location events (latest 100)">${d.events.length === 0 && html`<p>No location events yet.</p>`}
+        <ul class="plain scroll">${d.events.map((e, n) => html`<li key=${n}>${prettyTime(e.at)}: ${eventLabel(e.kind)}${e.latitude != null ? ` ${e.latitude}, ${e.longitude}` : ""}</li>`)}</ul>
+        <p class="hint">Gaps mean the device was not sending: the app closed, no signal, battery saver, or location off. A gap alone does not prove the person was away.</p><//>
+    <//>
+    ${photo && html`<${Dialog} title=${photo.title} onClose=${() => { URL.revokeObjectURL(photo.url); setPhoto(null); }}>${(close) => html`
+      <img class="photo" src=${photo.url} alt=${`${photo.title} of ${d.name}`} /><${Actions}><${Btn} onClick=${close}>Close<//><//>`}<//>`}<//>`;
+}
+
+// ------------------------------------------------------------------ team
+
+function Team() {
+  useLoad(V.loadTeam);
+  return html`<${Page} title="Team and accounts">
+    ${vm.isCeo ? html`<${Actions}><${Btn} onClick=${() => V.go("AddPerson", { role: "MANAGER" })}>Add a manager<//>
+        <${Btn} secondary onClick=${() => V.go("AddPerson", { role: "CASHIER" })}>Add a cashier<//><//>`
+      : html`<p>Only the CEO can add managers and cashiers. Ask the CEO if someone new needs an account.</p>`}
+    ${vm.team.length === 0 && free() && html`<p>Nobody has been added yet.</p>`}
+    <ul class="rows">${vm.team.map((m) => html`<${Row} key=${m.id} title=${m.name} onClick=${() => V.go("TeamMember", { id: m.id })}>
+      <span>${roleLabel(m.role)}, username ${m.username}. </span><span>${m.active ? "Active" : "Suspended"}</span><//>`)}</ul><//>`;
+}
+
+function TeamMember({ id }) {
+  useLoad(() => { if (vm.team.length === 0) V.loadTeam(); });
+  const m = vm.team.find((t) => t.id === id);
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  if (!m) return html`<${Page} title="Account"><p>This account is not in the list. Go back and refresh.</p><//>`;
+  return html`<${Page} title=${m.name}><${Grid}>
+    <${Section} title="Account"><p>${roleLabel(m.role)}, username ${m.username}</p>
+      ${m.branch && html`<p>Branch: ${m.branch}</p>`}
+      <p>${m.active ? "Active" : "Suspended. They cannot sign in."}</p>
+      <${Btn} danger=${m.active} enabled=${free()} onClick=${() => V.setActive(id, !m.active)}>${m.active ? "Suspend this account" : "Make active again"}<//><//>
+    <${Section} title="Set a new password">
+      <p>They are signed out everywhere and must use the new password. Tell them in person.</p>
+      <${Field} label="New password (10 or more characters)" type=${show ? "text" : "password"} value=${password} onInput=${setPassword} autocomplete="new-password" />
+      <${ShowToggle} checked=${show} onChange=${setShow} />
+      <${Btn} enabled=${free() && password.length >= 10} onClick=${() => { V.resetPassword(id, password); setPassword(""); }}>Change password<//><//>
+  <//><//>`;
+}
+
+function AddPerson({ role }) {
+  useLoad(V.loadTeam);
+  const [v, bind] = useForm({ full_name: "", username: "", password: "", phone: "", branch: "Main" });
+  const [manager, setManager] = useState(null);
+  const [show, setShow] = useState(false);
+  const cashier = role === "CASHIER";
+  const managers = vm.team.filter((m) => m.role === "MANAGER" && m.active);
+  const label = cashier ? "cashier" : "manager";
+  const ready = v.full_name.trim() && v.username.trim().length >= 3 && v.password.length >= 10 && (!cashier || manager);
+  return html`<${Page} title=${`Add a ${label}`}><${Grid}>
+    <${Section} title="Details">
+      <${Field} label="Full name" ...${bind("full_name")} />
+      <${Field} label="Username for signing in" ...${bind("username")} />
+      <${Field} label="Password (10 or more characters)" type=${show ? "text" : "password"} ...${bind("password")} autocomplete="new-password" />
+      <${ShowToggle} checked=${show} onChange=${setShow} />
+      <${Field} label="Phone number (optional)" type="tel" ...${bind("phone")} />
+      <${Field} label="Branch" ...${bind("branch")} /><//>
+    ${cashier && html`<${Section} title="Who does this cashier report to?">
+      ${managers.length === 0 && free() && html`<p>Add a manager first. Every cashier reports to a manager.</p>`}
+      <${Radios} legend="Manager" hideLegend options=${managers.map((m) => [m.id, m.name])} value=${manager} onChange=${setManager} /><//>`}<//>
+    ${!ready && html`<p>Fill in the name, a username of 3 or more characters and a password of 10 or more${cashier ? ", and choose the manager" : ""}.</p>`}
+    <${Actions}><${Btn} enabled=${free() && ready} onClick=${() => V.createStaff({
+      role, password: v.password, full_name: v.full_name.trim(), username: v.username.trim(), phone: v.phone.trim(), branch: v.branch.trim(),
+      ...(cashier ? { reports_to: manager } : {}),
+    })}>Create ${label} account<//><//><//>`;
+}
+
+// ------------------------------------------------------------------ CEO setup
+
+function PaymentsSetup() {
+  useLoad(V.loadPayclaim);
+  const [v, bind, clear] = useForm({ key: "", secret: "", number: null });
+  const [show, setShow] = useState(false);
+  const c = vm.payclaim;
+  if (!c) return html`<${Page} title="Payments setup"><p>Loading...</p><//>`;
+  const type = show ? "text" : "password";
+  return html`<${Page} title="Payments setup"><${Grid}>
+    <${Section} title="Where things stand"><p>API key: ${secretLabel(c.api_key)}</p><p>Webhook secret: ${secretLabel(c.webhook_secret)}</p>
+      <p>MoMo number cashiers show customers: ${c.receiving_number || "not set"}</p>
+      <p>Saved keys are kept encrypted and are never shown again.</p><//>
+    <${Section} title="Enter your Pay and Claim details"><p>Leave a box empty to keep what is already saved.</p>
+      <${Field} label="API key (starts with pck_live_)" type=${type} ...${bind("key")} />
+      <${Field} label="Webhook secret (starts with whsec_)" type=${type} ...${bind("secret")} />
+      <${Field} label="MoMo number customers pay to" type="tel" value=${v.number ?? c.receiving_number ?? ""} onInput=${bind("number").onInput} />
+      <${ShowToggle} checked=${show} onChange=${setShow} />
+      <${Btn} enabled=${free() && (v.key.trim() || v.secret.trim() || v.number?.trim())}
+        onClick=${async () => { if (await V.savePayclaim(v.key, v.secret, v.number ?? "")) clear(); }}>Save<//>
+      <${Btn} secondary enabled=${free()} onClick=${V.testPayclaim}>Test connection<//><//>
+    <${Section} title="Tell Pay and Claim where to send payments">
+      <p>In your Pay and Claim account, set the webhook address to this, then press Send a test there.</p>
+      <p class="wrap"><strong>${c.webhook_url || "Address not available yet."}</strong></p>
+      ${c.webhook_url && html`<${Btn} secondary onClick=${() => V.copy(c.webhook_url, "Webhook address copied.")}>Copy webhook address<//>`}<//>
+  <//><//>`;
+}
+
+function EmailSetup() {
+  useLoad(V.loadEmail);
+  const [v, bind, clear] = useForm({ key: "", sender: "", mine: "" });
+  const [show, setShow] = useState(false);
+  const c = vm.emailStatus;
+  if (!c) return html`<${Page} title="Email setup"><p>Loading...</p><//>`;
+  return html`<${Page} title="Email setup"><${Grid}>
+    <${Section} title="Where things stand"><p>Brevo key: ${secretLabel(c.api_key)}</p><p>Sender address: ${c.sender || "not set"}</p>
+      <p>Your email for reset codes: ${c.ceo_email || "not set"}</p><//>
+    <${Section} title="Enter your details">
+      <p>Make a free Brevo account, verify the sender address there, and create an API key (it starts with xkeysib-). Leave a box empty to keep what is saved.</p>
+      <${Field} label="Brevo API key" type=${show ? "text" : "password"} ...${bind("key")} />
+      <${Field} label="Sender address (verified in Brevo)" type="email" ...${bind("sender")} />
+      <${Field} label="Your email, where reset codes arrive" type="email" ...${bind("mine")} />
+      <${ShowToggle} checked=${show} onChange=${setShow} />
+      <${Btn} enabled=${free() && (v.key.trim() || v.sender.trim() || v.mine.trim())}
+        onClick=${async () => { if (await V.saveEmail(v.key, v.sender, v.mine)) clear(); }}>Save<//>
+      <${Btn} secondary enabled=${free()} onClick=${V.testEmail}>Send a test email<//><//>
+  <//><//>`;
+}
+
+function ResetRequests() {
+  useLoad(V.loadResetRequests);
+  return html`<${Page} title="Password reset requests">
+    <p>When you approve a request, a code is emailed to you, not to the person. Give them the code yourself. It works for 30 minutes.</p>
+    ${vm.resetRequests.length === 0 && free() && html`<p><strong>No requests waiting.</strong></p>`}
+    <${Grid}>${vm.resetRequests.map((r) => html`<${ResetRequest} key=${r.id} r=${r} />`)}<//><//>`;
+}
+function ResetRequest({ r }) {
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  return html`<${Card} title=${`${r.name} (${roleLabel(r.role)})`}>
+    <p>Username ${r.username}. Asked ${prettyTime(r.requested_at)}.</p>
+    <p>Option 1: type a new password for ${r.name} now.</p>
+    <${Field} label=${`New password for ${r.name} (10 or more characters)`} type=${show ? "text" : "password"} value=${password} onInput=${setPassword} autocomplete="new-password" />
+    <${ShowToggle} checked=${show} onChange=${setShow} />
+    <${Btn} enabled=${free() && password.length >= 10} onClick=${() => { V.setPasswordForRequest(r.id, password); setPassword(""); }}>Set this password for ${r.name}<//>
+    <p>Option 2: email yourself a one-time code to pass on.</p>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.approveReset(r.id)}>Approve and email me the code for ${r.name}<//>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.denyReset(r.id)}>Decline request from ${r.name}<//><//>`;
+}
+
+// ------------------------------------------------------------------ unmatched payments
+
+function Unmatched() {
+  useLoad(V.loadUnmatched);
+  const [settling, setSettling] = useState(null);
+  const [note, setNote] = useState("");
+  const open = vm.unmatched.filter((p) => !p.resolved);
+  const settled = vm.unmatched.length - open.length;
+  return html`<${Page} title="Unmatched payments">
+    <p>Money Pay and Claim reported that Easthood Farms did not count as a sale. None of it is counted as revenue until you settle it.</p>
+    ${open.length === 0 && free() && html`<p>Nothing waiting. Every payment is accounted for.</p>`}
+    <${Grid}>${open.map((p) => html`<${Card} key=${p.id} title=${reasonLabel(p.reason)}>
+      <p>Amount: GHS ${p.amount ?? "unknown"}</p>
+      ${p.payer_name && html`<p>Paid by: ${p.payer_name}</p>`}${p.network && html`<p>Network: ${p.network}</p>`}
+      ${p.transaction_id && html`<p>Transaction ID: ${p.transaction_id}</p>`}${p.reference_code && html`<p>Code: ${p.reference_code}</p>`}
+      <p>Received: ${prettyTime(p.created_at)}</p>
+      <${Btn} secondary onClick=${() => { setNote(""); setSettling(p.id); }}>Mark as settled<//><//>`)}<//>
+    ${settled > 0 && html`<p>${settled} earlier item${settled > 1 ? "s" : ""} already settled.</p>`}
+    ${settling && html`<${Dialog} title="How was this settled?" onClose=${() => setSettling(null)}>${(close) => html`
+      <${Field} label="Short note (for example: refunded the customer)" value=${note} onInput=${setNote} />
+      <${Actions}><${Btn} enabled=${note.trim()} onClick=${() => { V.resolveUnmatched(settling, note); close(); }}>Save<//>
+        <${Btn} secondary onClick=${close}>Cancel<//><//>`}<//>`}<//>`;
+}
+
+// ------------------------------------------------------------------ stock
+
+function StockAlerts() {
+  const { stockAlerts: a, stockAlertsError: error } = vm;
+  return html`<${Section} title="Inventory alerts">
+    ${error ? html`<p class="error">Alerts unavailable: ${error}</p>`
+      : a.length === 0 ? html`<p>No products are below their alert threshold.</p>`
+      : html`<p>${a.length} ${a.length === 1 ? "product needs" : "products need"} attention.</p><ul class="plain">${a.map((x, n) => html`<li key=${n}>
+          <strong>${x.status === "OUT_OF_STOCK" ? "Out of stock" : "Low stock"}</strong>: ${x.name}, ${x.available} ${x.unit} available, threshold ${x.low_level}.</li>`)}</ul>`}
+    <${Btn} secondary enabled=${free()} onClick=${V.loadStockAlerts}>Refresh inventory alerts<//><//>`;
+}
+
+const kindLabel = (k) => (k === "RECEIVE" ? "Stock received" : "Write off");
+
+function Stock() {
+  useLoad(V.loadStock);
+  const waiting = vm.stockRequests.filter((r) => r.status === "PENDING");
+  const history = vm.stockRequests.filter((r) => r.status !== "PENDING");
+  return html`<${Page} title="Stock">
+    <p>${vm.isCeo ? "Stock only becomes sellable after you approve it. Managers can record what arrived or was lost, but cannot add to what cashiers sell."
+      : "Record stock here and send it to the CEO. It cannot be sold until the CEO approves it."}</p>
+    <${Actions}><${Btn} onClick=${() => V.go("RecordStock")}>${vm.isCeo ? "Daily record: load stock" : "Daily record: opening, collected, broken"}<//><//>
+    <${Grid}><${StockAlerts} />
+      <${Section} title="In stock now">
+        ${vm.products.length === 0 && free() && html`<p>${vm.isCeo ? "No products yet. Open Products and prices to add them." : "No products yet. The CEO adds them."}</p>`}
+        <ul class="plain">${vm.products.map((p) => {
+          const text = `${p.name}: ${p.available} ${p.unit} at GHS ${p.price}.${!p.active ? " Not on sale." : p.low ? " Low stock." : ""}`;
+          return html`<li key=${p.id}>${p.low && p.active ? html`<strong>${text}</strong>` : text}</li>`;
+        })}</ul><//><//>
+    <h2>${vm.isCeo ? "Waiting for your approval" : "Sent and waiting"} (${waiting.length})</h2>
+    ${waiting.length === 0 && html`<p>Nothing waiting.</p>`}
+    <${Grid}>${waiting.map((r) => html`<${StockRequest} key=${r.id} r=${r} />`)}<//>
+    <h2>Recently decided</h2>
+    ${history.length === 0 && html`<p>Nothing yet.</p>`}
+    <ul class="plain">${history.map((r) => html`<li key=${r.id}>${kindLabel(r.kind)}: ${r.quantity} ${r.unit} of ${r.product}${r.approved_quantity ? `, approved ${r.approved_quantity}` : ""}. ${requestLabel(r.status)}. ${prettyTime(r.submitted_at)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${V.loadStock}>Refresh<//><//><//>`;
+}
+function StockRequest({ r }) {
+  const [v, bind] = useForm({ counted: "", reason: "" });
+  return html`<${Card} title=${`${kindLabel(r.kind)}: ${r.quantity} ${r.unit} of ${r.product}`}>
+    <p>By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.note ? ` Note: ${r.note}` : ""}</p>
+    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p>` : html`
+      <${Field} label=${`Quantity you counted (leave empty to accept ${r.quantity})`} mode="decimal" ...${bind("counted")} />
+      <${Btn} enabled=${free()} onClick=${() => V.approveStock(r.id, v.counted)}>Approve ${kindLabel(r.kind).toLowerCase()} for ${r.product}<//>
+      <${Field} label="Reason, if you reject" ...${bind("reason")} />
+      <${Btn} secondary enabled=${free() && v.reason.trim()} onClick=${() => V.rejectStock(r.id, v.reason)}>Reject request for ${r.product}<//>`}<//>`;
+}
+
+function RecordStock() {
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState("");
+  const [got, setGot] = useState({});
+  const [lost, setLost] = useState({});
+  // The opening balance comes from the records for the chosen day. Nobody types it.
+  useLoad(() => { if (isDate(date)) V.loadDaily(date); }, [date]);
+  const typed = [...Object.values(got), ...Object.values(lost)];
+  const bad = typed.some((t) => t.trim() && cents(t) === null);
+  const anything = vm.daily.some((p) => amount(got[p.id]) > 0 || amount(lost[p.id]) > 0);
+  const put = (setter, id) => (t) => setter((o) => ({ ...o, [id]: t }));
+  return html`<${Page} title="Daily record">
+    <p>${vm.isCeo ? "Your entries take effect straight away." : "Enter what happened on the day. Opening balances fill in by themselves. Nothing can be sold until the CEO approves what you send."}</p>
+    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${setDate} /></div>
+    ${vm.daily.length === 0 && free() && html`<p>There are no products yet. The CEO adds them under Products and prices.</p>`}
+    <${Grid}>${vm.daily.map((p) => html`<${Card} key=${p.id} title=${p.name}>
+      <p>Opening balance: ${p.opening} ${p.unit}</p>
+      ${(amount(p.received) || amount(p.written_off) || amount(p.sold)) > 0 && html`<p>Already on this day: received ${p.received}, broken or lost ${p.written_off}, sold ${p.sold}.</p>`}
+      ${(amount(p.waiting_received) || amount(p.waiting_written_off)) > 0 && html`<p>Waiting for CEO approval: ${p.waiting_received} received, ${p.waiting_written_off} broken or lost.</p>`}
+      <${Field} label=${`${p.name} collected or received`} mode="decimal" value=${got[p.id] ?? ""} onInput=${put(setGot, p.id)} />
+      <${Field} label=${`${p.name} broken or lost`} mode="decimal" value=${lost[p.id] ?? ""} onInput=${put(setLost, p.id)} />
+      <p>Closing balance once approved: ${two(amount(p.closing) + amount(got[p.id]) - amount(lost[p.id]))} ${p.unit}</p><//>`)}<//>
+    <div class="narrow left"><${Field} label="Note, for example house or flock (optional)" value=${note} onInput=${setNote} /></div>
+    ${bad && html`<p class="error">One of the amounts is not a number.</p>`}
+    <${Actions}><${Btn} enabled=${free() && anything && !bad && isDate(date)} onClick=${() => V.submitProduction(date, note,
+      vm.daily.map((p) => ({ product_id: p.id, received: (got[p.id] ?? "").trim(), written_off: (lost[p.id] ?? "").trim() })))}>
+      ${vm.isCeo ? "Save daily record" : "Send to the CEO for approval"}<//><//><//>`;
+}
+
+// ------------------------------------------------------------------ products and prices
+
+function Products() {
+  useLoad(V.loadProducts);
+  const [v, bind, , set] = useForm({ kind: "", detail: "", unitChoice: "Crate", name: "", unit: "", price: "", low: "" });
+  const name = v.kind === "Eggs" ? v.detail && `Eggs, ${v.detail}` : v.kind === "Birds" ? v.detail && `Birds, ${v.detail}` : v.name.trim();
+  const unit = v.kind === "Eggs" ? v.unitChoice.toLowerCase() : v.kind === "Birds" ? "bird" : v.unit.trim();
+  const add = async () => {
+    if (await V.createProduct(name, unit, v.price, v.low)) set({ detail: "", name: "", unit: "", price: "", low: "" });
+  };
+  return html`<${Page} title="Products and prices">
+    <p>Only you set prices. Cashiers pick a product and a quantity, and cannot type or change a price.</p>
+    <${Grid}><${Section} title="Add a product">
+      <${Picker} label="Item" options=${["Eggs", "Birds", "Other"]} value=${v.kind} onChange=${(kind) => set({ kind, detail: "" })} />
+      ${v.kind === "Eggs" && html`
+        <${Picker} label="Egg size" options=${["Small", "Medium", "Large", "Extra large"]} value=${v.detail} onChange=${(detail) => set({ detail })} />
+        <${Radios} legend="Sold by" options=${[["Crate", "Crate"], ["Tray", "Tray"]]} value=${v.unitChoice} onChange=${(unitChoice) => set({ unitChoice })} />`}
+      ${v.kind === "Birds" && html`<${Picker} label="Kind of bird" options=${["Layer", "Broiler", "Cockerel", "Spent hen"]} value=${v.detail} onChange=${(detail) => set({ detail })} />`}
+      ${v.kind === "Other" && html`<${Field} label="Name, for example Manure (bag)" ...${bind("name")} /><${Field} label="Unit, for example bag, kg, litre" ...${bind("unit")} />`}
+      ${name && unit && html`<p>This will be saved as: ${name}, sold per ${unit}.</p>`}
+      ${v.kind && html`<${Field} label=${`Price in GHS per ${unit || "unit"}`} mode="decimal" ...${bind("price")} />
+        <${Field} label="Warn me when stock falls to (optional)" mode="decimal" ...${bind("low")} />`}
+      <${Btn} enabled=${free() && name && unit && v.price.trim()} onClick=${add}>Add product<//><//><//>
+    <h2>Your products</h2>
+    <${Grid}>${vm.products.map((p) => html`<${Product} key=${p.id} p=${p} />`)}<//><//>`;
+}
+function Product({ p }) {
+  const [v, bind, clear] = useForm({ price: "", low: "" });
+  return html`<${Card} title=${p.name}>
+    <p>GHS ${p.price} per ${p.unit}. ${p.available} in stock. Warn at ${p.low_level}. ${p.active ? "On sale." : "Not on sale."}</p>
+    <${Field} label=${`New price for ${p.name} (GHS)`} mode="decimal" ...${bind("price")} />
+    <${Field} label=${`New low stock level for ${p.name}`} mode="decimal" ...${bind("low")} />
+    <${Btn} enabled=${free() && (v.price.trim() || v.low.trim())} onClick=${async () => { if (await V.updateProduct(p.id, v)) clear(); }}>Save changes to ${p.name}<//>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.updateProduct(p.id, { active: !p.active })}>${p.active ? `Stop selling ${p.name}` : `Sell ${p.name} again`}<//><//>`;
+}
+
+// ------------------------------------------------------------------ reports
+
+const REPORTS = [
+  ["sales", "Sales, line by line"], ["cashiers", "Cashier summary: cash and Mobile Money"], ["movements", "Stock movements: received, sold, written off"],
+  ["stock", "Stock on hand now"], ["daily", "Daily stock sheet: opening and closing by day"], ["flocks", "Flock sheet: birds, deaths, eggs, laying rate"],
+  ["credit", "Credit owed by customers"], ["expenses", "Expenditure"], ["summary", "Balance: money received minus money spent"],
+];
+function Reports() {
+  const now = today();
+  const [v, bind, , set] = useForm({ from: now, to: now });
+  return html`<${Page} title="Reports">
+    <p>Reports open in Excel or Google Sheets. After you press a button, choose where to save the file. ${vm.isCeo ? "You see every cashier." : "You see your own cashiers' sales."}</p>
+    <${Grid}><${Section} title="Dates (year-month-day)">
+      <${Field} label=${`From, like ${now}`} ...${bind("from")} /><${Field} label=${`To, like ${now}`} ...${bind("to")} />
+      <${Btn} secondary onClick=${() => set({ from: now, to: now })}>Today only<//><//>
+    <${Section} title="Choose a report">${REPORTS.map(([which, label]) => html`<${Btn} key=${which} secondary=${which !== "sales" && which !== "summary"}
+      enabled=${free()} onClick=${() => V.downloadReport(which, v.from, v.to)}>${label}<//>`)}<//><//><//>`;
+}
+
+// ------------------------------------------------------------------ credit customers
+
+function CreditList() {
+  const [search, setSearch] = useState("");
+  useLoad(() => V.loadCredit());
+  return html`<${Page} title="Credit customers">
+    <p>Customers who took goods and still owe money. Open one to ${vm.isCashier ? "record a payment" : "see the details"}.</p>
+    <form class="narrow left" role="search" onSubmit=${form(() => free() && V.loadCredit(search))}>
+      <${Field} label="Search by name, phone or sale number" value=${search} onInput=${setSearch} />
+      <${Btn} submit secondary enabled=${free()}>Search<//></form>
+    <p class="total" role="status">Total owed: GHS ${V.totalOf(vm.creditSales, "outstanding")} across ${vm.creditSales.length} ${vm.creditSales.length === 1 ? "sale" : "sales"}.</p>
+    ${vm.creditSales.length === 0 && free() && html`<p>Nobody owes money right now.</p>`}
+    <ul class="rows">${vm.creditSales.map((s) => html`<${Row} key=${s.id} title=${s.customer_name} onClick=${() => V.go("CreditDetail", { id: s.id })}>
+      <span>Owes GHS ${s.outstanding} of GHS ${s.total}. </span><span>${s.customer_phone}, ${s.reference}, ${prettyTime(s.created_at)}</span><//>`)}</ul><//>`;
+}
+
+function CreditDetail({ id }) {
+  useLoad(() => V.loadCreditSale(id), [id]);
+  const [v, bind, , set] = useForm({ amount: "", txn: "", momo: "" });
+  const sale = vm.sale?.id === id ? vm.sale : null;
+  if (!sale) return html`<${Page} title="Credit sale"><p>Loading...</p><//>`;
+  const got = cents(v.amount);
+  const owed = amount(sale.outstanding);
+  const received = sale.payments.filter((p) => p.status === "SUCCESSFUL");
+  return html`<${Page} title=${sale.customer_name || "Credit sale"}>
+    <p class="total">${sale.status === "PAID" ? "Fully paid" : `Still owed: GHS ${sale.outstanding}`}</p>
+    <${Grid}>
+      <${Section} title="Customer"><p>${sale.customer_name}, ${sale.customer_phone}</p><p>Sale ${sale.reference}, ${prettyTime(sale.created_at)}</p><//>
+      <${Section} title="Goods taken"><${Items} sale=${sale} />
+        <${KeyValue} rows=${[["Total (GHS)", sale.total], ["Paid so far (GHS)", sale.paid], ["Still owed (GHS)", sale.outstanding]]} /><//>
+      ${sale.status === "CREDIT" && vm.isCashier && html`
+        <${Section} title="Customer pays cash">
+          <${Field} label="Amount received (GHS)" mode="decimal" ...${bind("amount")} />
+          ${got > owed && html`<p role="status">That is more than the GHS ${sale.outstanding} owed.</p>`}
+          <${Btn} enabled=${free() && got > 0 && got <= owed} onClick=${async () => { if (await V.creditCash(id, v.amount)) set({ amount: "" }); }}>Record cash payment<//><//>
+        <${Section} title="Customer pays by Mobile Money">
+          <p>Type the transaction ID from their MoMo message and the amount they sent. The system checks it with the provider first.</p>
+          <${Field} label="Transaction ID (digits only)" mode="numeric" value=${v.txn} onInput=${(t) => set({ txn: t.replace(/\D/g, "") })} />
+          <${Field} label="Amount they sent (GHS)" mode="decimal" ...${bind("momo")} />
+          <${Btn} enabled=${free() && v.txn.length >= 6 && amount(v.momo) > 0}
+            onClick=${async () => { if (await V.creditMomo(id, v.txn, v.momo)) set({ txn: "", momo: "" }); }}>Verify and record<//><//>`}
+      ${received.length > 0 && html`<${Section} title="Payments received"><ul class="plain">${received.map((p) => html`<li key=${p.id}>${methodLabel(p.method)}: GHS ${p.amount}</li>`)}</ul><//>`}
+    <//><//>`;
+}
+
+// ------------------------------------------------------------------ expenditure
+
+function Expenses() {
+  const [v, bind] = useForm({ from: `${today().slice(0, 8)}01`, to: today() });
+  const [voiding, setVoiding] = useState(null);
+  const [reason, setReason] = useState("");
+  useLoad(() => V.loadExpenses(v.from, v.to));
+  return html`<${Page} title="Expenditure">
+    <p>${vm.isCeo ? "Everything the managers have recorded. You can void an entry that looks wrong; it stays in the records." : "Money spent on the farm. The CEO can see everything you record."}</p>
+    <${Actions}><${Btn} onClick=${() => V.go("AddExpense")}>Record an expense<//><//>
+    <${Grid}><${Section} title="Dates (year-month-day)"><${Field} label="From" ...${bind("from")} /><${Field} label="To" ...${bind("to")} />
+      <${Btn} secondary enabled=${free()} onClick=${() => V.loadExpenses(v.from, v.to)}>Show<//><//><//>
+    <p class="total" role="status">Total spent in this period: GHS ${V.totalOf(vm.expenses.filter((e) => !e.voided), "amount")}</p>
+    ${vm.expenses.length === 0 && free() && html`<p>No expenses in this period.</p>`}
+    <${Grid}>${vm.expenses.map((e) => html`<${Card} key=${e.id} title=${`${e.category}${e.item ? `: ${e.item}` : ""}, GHS ${e.amount}${e.voided ? " (VOIDED)" : ""}`}>
+      <p>${e.date}. Recorded by ${e.recorded_by}.${e.payee ? ` Paid to ${e.payee}.` : ""}${e.quantity ? ` Quantity ${e.quantity}.` : ""}${e.description ? ` ${e.description}` : ""}</p>
+      ${e.voided && html`<p>Reason: ${e.void_reason}</p>`}
+      ${vm.isCeo && !e.voided && html`<${Btn} secondary onClick=${() => { setReason(""); setVoiding(e); }}>Void this entry<//>`}<//>`)}<//>
+    ${voiding && html`<${Dialog} title=${`Void ${voiding.category}, GHS ${voiding.amount}`} onClose=${() => setVoiding(null)}>${(close) => html`
+      <${Field} label="Reason for voiding" value=${reason} onInput=${setReason} />
+      <${Actions}><${Btn} danger enabled=${free() && reason.trim()} onClick=${() => { V.voidExpense(voiding.id, reason, v.from, v.to); close(); }}>Confirm void<//>
+        <${Btn} secondary onClick=${close}>Cancel<//><//>`}<//>`}<//>`;
+}
+
+function AddExpense() {
+  useLoad(V.loadExpenseOptions);
+  const [v, bind, , set] = useForm({ date: today(), category: "", item: "", amount: "", quantity: "", payee: "", description: "" });
+  const o = vm.expenseOptions;
+  const ready = free() && v.category && amount(v.amount) > 0 && (v.category !== "Salary" || v.payee.trim());
+  const save = () => {
+    const b = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]));
+    if (!b.quantity) delete b.quantity;
+    V.recordExpense(b);
+  };
+  return html`<${Page} title="Record an expense"><${Grid}>
+    <${Section} title="What was it for?">
+      <${Field} label="Date (year-month-day)" ...${bind("date")} />
+      <${Radios} legend="Category" options=${(o?.categories ?? []).map((c) => [c, c])} value=${v.category} onChange=${(category) => set({ category, item: "" })} /><//>
+    <${Section} title="Details">
+      ${v.category === "Feed" && o ? html`<${Radios} legend="What was bought?" options=${o.feed_items.map((f) => [f, f])} value=${v.item} onChange=${(item) => set({ item })} />`
+        : v.category && html`<${Field} label="Item (optional)" ...${bind("item")} />`}
+      <${Field} label="Amount spent (GHS)" mode="decimal" ...${bind("amount")} />
+      <${Field} label="Quantity bought (optional)" mode="decimal" ...${bind("quantity")} />
+      <${Field} label=${v.category === "Salary" ? "Name of person paid (required)" : "Paid to (optional)"} ...${bind("payee")} />
+      <${Field} label="Note (optional)" ...${bind("description")} />
+      <${Btn} enabled=${ready} onClick=${save}>Save expense<//><//><//><//>`;
+}
+
+// ------------------------------------------------------------------ flocks (birds)
+
+const flockSummary = (r) => `deaths ${r.deaths}, culled ${r.culled}, sold ${r.sold}, added ${r.added}, eggs ${beforeDot(r.eggs)}`;
+
+function Flocks() {
+  useLoad(V.loadFlocks);
+  const [v, bind, , set] = useForm({ name: "", breed: "", birds: "", placed: today() });
+  const waiting = vm.flockRequests.filter((r) => r.status === "PENDING");
+  const history = vm.flockRequests.filter((r) => r.status !== "PENDING");
+  const live = vm.flocks.filter((f) => f.active);
+  return html`<${Page} title="Birds">
+    <p>${vm.isCeo ? "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
+      : "Record deaths, culled and sold birds and eggs collected each day. The CEO approves it before the bird count changes."}</p>
+    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily bird record" : "Daily bird record: send to the CEO"}<//><//>
+    <h2>Birds on the farm now</h2>
+    ${vm.flocks.length === 0 && free() && html`<p>${vm.isCeo ? "No flocks yet. Add one below." : "No flocks yet. The CEO adds them."}</p>`}
+    <${Grid}>${vm.flocks.map((f) => html`<${Card} key=${f.id} title=${`${f.name}: ${f.birds} birds${f.active ? "" : ". Closed."}`}>
+      <p>Placed ${f.placed_date}.${f.breed ? ` Breed: ${f.breed}.` : ""}</p>
+      ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
+    ${live.length > 0 && html`<p class="total">Total live birds: ${live.reduce((n, f) => n + f.birds, 0)}</p>`}
+    ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
+      <${Field} label="Name, for example House 1" ...${bind("name")} /><${Field} label="Breed (optional)" ...${bind("breed")} />
+      <${Field} label="Number of birds placed" mode="numeric" ...${bind("birds")} /><${Field} label="Date placed (year-month-day)" ...${bind("placed")} />
+      <${Btn} enabled=${free() && v.name.trim() && v.birds.trim()}
+        onClick=${async () => { if (await V.createFlock(v.name, v.breed, v.birds, v.placed)) set({ name: "", breed: "", birds: "" }); }}>Add flock<//><//><//>`}
+    <h2>${vm.isCeo ? "Waiting for your approval" : "Sent and waiting"} (${waiting.length})</h2>
+    ${waiting.length === 0 && html`<p>Nothing waiting.</p>`}
+    <${Grid}>${waiting.map((r) => html`<${FlockRequest} key=${r.id} r=${r} />`)}<//>
+    <h2>Recently decided</h2>
+    ${history.length === 0 && html`<p>Nothing yet.</p>`}
+    <ul class="plain">${history.map((r) => html`<li key=${r.id}>${r.flock}, ${r.record_date}: ${flockSummary(r)}. ${requestLabel(r.status)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${V.loadFlocks}>Refresh<//><//><//>`;
+}
+function FlockRequest({ r }) {
+  const [v, bind] = useForm({ deaths: "", culled: "", sold: "", added: "", eggs: "" });
+  const [reason, setReason] = useState("");
+  const approve = () => V.approveFlock(r.id, Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()])));
+  return html`<${Card} title=${`${r.flock}, ${r.record_date}`}>
+    <p>${flockSummary(r)}. By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.cause ? ` Cause given: ${r.cause}.` : ""}</p>
+    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p>` : html`
+      <p>Leave a box empty to accept what the manager sent. Type a number only to correct it.</p>
+      <${Field} label="Deaths you counted" mode="numeric" ...${bind("deaths")} /><${Field} label="Culled you counted" mode="numeric" ...${bind("culled")} />
+      <${Field} label="Birds sold you confirm" mode="numeric" ...${bind("sold")} /><${Field} label="Birds added you confirm" mode="numeric" ...${bind("added")} />
+      <${Field} label="Eggs collected you confirm" mode="decimal" ...${bind("eggs")} />
+      <${Btn} enabled=${free()} onClick=${approve}>Approve record for ${r.flock}<//>
+      <${Field} label="Reason, if you reject" value=${reason} onInput=${setReason} />
+      <${Btn} secondary enabled=${free() && reason.trim()} onClick=${() => V.rejectFlock(r.id, reason)}>Reject record for ${r.flock}<//>`}<//>`;
+}
+
+function RecordFlocks() {
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState("");
+  const [v, setV] = useState({});
+  // The opening count comes from the records. Nobody types it.
+  useLoad(() => { if (isDate(date)) V.loadFlockDay(date); }, [date]);
+  const of = (id, k) => v[`${id}.${k}`] ?? "";
+  const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
+  const filled = vm.flockDay.filter((f) => ["deaths", "culled", "sold", "added"].some((k) => whole(of(f.id, k)) > 0) || amount(of(f.id, "eggs")) > 0);
+  return html`<${Page} title="Daily bird record">
+    <p>${vm.isCeo ? "Your entries take effect straight away."
+      : "Enter what happened on the day. The opening number of birds fills in by itself from the day before. The count only changes after the CEO approves."}</p>
+    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${setDate} /></div>
+    ${vm.flockDay.length === 0 && free() && html`<p>There are no flocks for this date. The CEO adds flocks under Birds.</p>`}
+    <${Grid}>${vm.flockDay.map((f) => html`<${Card} key=${f.id} title=${f.name}>
+      <p>Opening birds: ${f.opening}</p>
+      ${(f.deaths + f.culled + f.sold + f.added > 0 || amount(f.eggs) > 0) && html`<p>Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}, eggs ${beforeDot(f.eggs)}.</p>`}
+      ${f.laying_rate && html`<p>Laying rate that day: ${f.laying_rate} percent. Mortality: ${f.mortality} percent.</p>`}
+      ${f.waiting && html`<p>A record for this flock is already waiting for the CEO on this date.</p>`}
+      <${Field} label=${`${f.name} deaths`} mode="numeric" ...${bind(f.id, "deaths")} />
+      <${Field} label=${`${f.name} cause of death, for example heat or disease (optional)`} ...${bind(f.id, "cause")} />
+      <${Field} label=${`${f.name} culled`} mode="numeric" ...${bind(f.id, "culled")} />
+      <${Field} label=${`${f.name} birds sold`} mode="numeric" ...${bind(f.id, "sold")} />
+      <${Field} label=${`${f.name} birds added`} mode="numeric" ...${bind(f.id, "added")} />
+      <${Field} label=${`${f.name} eggs collected`} mode="decimal" ...${bind(f.id, "eggs")} />
+      <p>Closing birds once approved: ${f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))}</p><//>`)}<//>
+    <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
+    <${Actions}><${Btn} enabled=${free() && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
+      flock_id: f.id, ...Object.fromEntries(["deaths", "cause", "culled", "sold", "added", "eggs"].map((k) => [k, of(f.id, k).trim()])),
+    })))}>${vm.isCeo ? "Save bird record" : "Send to the CEO for approval"}<//><//><//>`;
+}
+
+// ------------------------------------------------------------------ locked and starting
+
+export function Locked() {
+  const [note, setNote] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const ask = async () => { setAsking(true); setNote(null); setNote(await V.unlock()); setAsking(false); };
+  useLoad(ask);
+  return html`<${Page} title="Easthood Farms is locked" showBack=${false}><div class="narrow">
+    <div class="center"><${Logo} size="96" described /></div>
+    <p>Use Windows Hello (your fingerprint, face or PIN) to open the app.</p>
+    <p role="status">${note}</p>
+    <${Actions}><${Btn} enabled=${!asking} onClick=${ask}>Unlock<//><${Btn} secondary onClick=${V.logout}>Sign out<//><//></div><//>`;
+}
+export const Starting = () => html`<${Page} title="Easthood Farms" showBack=${false}>
+  <div class="center"><${Logo} size="96" described /><p role="status">Opening your account. Please wait a moment.</p></div><//>`;
+
+export const SCREENS = {
+  Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
+  AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail,
+  Expenses, AddExpense, Flocks, RecordFlocks,
+};

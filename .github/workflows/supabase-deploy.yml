@@ -1,0 +1,28 @@
+name: Deploy Supabase backend
+
+# Manual on purpose: you decide when the live backend changes.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Link the project
+        run: supabase link --project-ref "$PROJECT_REF"
+      - name: Apply database migrations
+        run: supabase db push
+      - name: Deploy the app API
+        run: supabase functions deploy api --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Deploy the payment webhook
+        run: supabase functions deploy payclaim-webhook --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Deploy the in-app update publisher
+        run: supabase functions deploy app-release --no-verify-jwt --project-ref "$PROJECT_REF"

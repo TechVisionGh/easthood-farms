@@ -1,0 +1,358 @@
+package gh.easthoodfarms.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun JSONObject.str(key: String): String? = if (isNull(key) || !has(key)) null else optString(key)
+private fun JSONObject.list(key: String): List<JSONObject> {
+    val arr: JSONArray = optJSONArray(key) ?: return emptyList()
+    return (0 until arr.length()).map { arr.getJSONObject(it) }
+}
+
+data class Policy(
+    val pingIntervalSeconds: Int,
+    val maxBatch: Int,
+    val receivingNumber: String,
+    val requireKyc: Boolean,
+    val requireLocation: Boolean,
+)
+
+data class Me(
+    val userId: Long,
+    val username: String,
+    val name: String,
+    val role: String,
+    val kycStatus: String,
+    val kycNote: String,
+    val consent: Boolean,
+    val clockedIn: Boolean,
+    val clockInAt: String?,
+    val policy: Policy,
+) {
+    val isCashier get() = role == "CASHIER"
+}
+
+fun JSONObject.toMe(): Me {
+    val user = getJSONObject("user")
+    val kyc = getJSONObject("kyc")
+    val policy = getJSONObject("policy")
+    return Me(
+        userId = user.getLong("id"),
+        username = user.getString("username"),
+        name = user.getString("name"),
+        role = user.getString("role"),
+        kycStatus = kyc.getString("status"),
+        kycNote = kyc.optString("note", ""),
+        consent = getBoolean("location_consent"),
+        clockedIn = getBoolean("clocked_in"),
+        clockInAt = str("clock_in_at"),
+        policy = Policy(
+            pingIntervalSeconds = policy.optInt("ping_interval_seconds", 120),
+            maxBatch = policy.optInt("max_batch", 100),
+            receivingNumber = policy.optString("receiving_number", ""),
+            requireKyc = policy.optBoolean("require_kyc", true),
+            requireLocation = policy.optBoolean("require_location", true),
+        ),
+    )
+}
+
+data class SaleItem(val description: String, val quantity: String, val unitPrice: String, val lineTotal: String)
+
+data class Payment(
+    val id: Long,
+    val reference: String,
+    val method: String,
+    val status: String,
+    val amount: String,
+    val amountTendered: String?,
+    val changeGiven: String,
+    val code: String?,
+    val expiresAt: String?,
+    val failureReason: String,
+) {
+    val methodLabel: String
+        get() = when (method) {
+            "CASH" -> "Cash"
+            "MOMO_REFERENCE" -> "Mobile Money (code)"
+            "MOMO_CLAIM" -> "Mobile Money (manual)"
+            else -> method
+        }
+}
+
+data class Sale(
+    val id: Long,
+    val reference: String,
+    val status: String,
+    val total: String,
+    val paid: String,
+    val outstanding: String,
+    val customerName: String,
+    val customerPhone: String,
+    val isCredit: Boolean,
+    val createdAt: String,
+    val completedAt: String?,
+    val items: List<SaleItem>,
+    val payments: List<Payment>,
+) {
+    val pendingPayment: Payment? get() = payments.firstOrNull { it.status == "PENDING" }
+    val isOpen get() = status == "OPEN"
+    val onCredit get() = status == "CREDIT"
+    val isPaid get() = status == "PAID"
+}
+
+fun JSONObject.toSale(): Sale = Sale(
+    id = getLong("id"),
+    reference = getString("reference"),
+    status = getString("status"),
+    total = getString("total"),
+    paid = getString("paid"),
+    outstanding = getString("outstanding"),
+    customerName = optString("customer_name", ""),
+    customerPhone = optString("customer_phone", ""),
+    isCredit = optBoolean("is_credit", false),
+    createdAt = optString("created_at", ""),
+    completedAt = str("completed_at"),
+    items = list("items").map {
+        SaleItem(it.getString("description"), it.getString("quantity"), it.getString("unit_price"), it.getString("line_total"))
+    },
+    payments = list("payments").map {
+        Payment(
+            id = it.getLong("id"), reference = it.getString("reference"), method = it.getString("method"),
+            status = it.getString("status"), amount = it.getString("amount"),
+            amountTendered = it.str("amount_tendered"), changeGiven = it.optString("change_given", "0.00"),
+            code = it.str("code"), expiresAt = it.str("expires_at"), failureReason = it.optString("failure_reason", ""),
+        )
+    },
+)
+
+data class Position(val latitude: String, val longitude: String, val accuracyM: Double?, val at: String)
+
+data class StaffRow(
+    val id: Long,
+    val username: String,
+    val name: String,
+    val role: String,
+    val kycStatus: String,
+    val consent: Boolean,
+    val state: String,
+    val onShift: Boolean,
+    val clockInAt: String?,
+    val lastEventAt: String?,
+    val lastPosition: Position?,
+)
+
+fun JSONObject.toStaffRow(): StaffRow = StaffRow(
+    id = getLong("id"), username = getString("username"), name = getString("name"),
+    role = optString("role", "CASHIER"),
+    kycStatus = getString("kyc_status"), consent = getBoolean("location_consent"),
+    state = getString("state"), onShift = getBoolean("on_shift"), clockInAt = str("clock_in_at"),
+    lastEventAt = str("last_event_at"),
+    lastPosition = optJSONObject("last_position")?.let {
+        Position(it.getString("latitude"), it.getString("longitude"),
+            if (it.isNull("accuracy_m")) null else it.getDouble("accuracy_m"), it.getString("at"))
+    },
+)
+
+data class Shift(val clockInAt: String, val clockOutAt: String?, val minutes: Int)
+data class LocationEvent(val kind: String, val at: String, val latitude: String?, val longitude: String?, val accuracyM: Double?)
+data class KycInfo(
+    val status: String, val legalName: String, val dateOfBirth: String?, val address: String,
+    val emergencyContact: String, val idType: String, val idLast4: String, val submittedAt: String?, val note: String,
+)
+
+data class StaffDetail(val row: StaffRow, val shifts: List<Shift>, val events: List<LocationEvent>, val kyc: KycInfo?)
+
+fun JSONObject.toStaffDetail(): StaffDetail = StaffDetail(
+    row = toStaffRow(),
+    shifts = list("shifts").map { Shift(it.getString("clock_in_at"), it.str("clock_out_at"), it.optInt("minutes", 0)) },
+    events = list("events").map {
+        LocationEvent(it.getString("kind"), it.getString("at"), it.str("latitude"), it.str("longitude"),
+            if (it.isNull("accuracy_m")) null else it.getDouble("accuracy_m"))
+    },
+    kyc = optJSONObject("kyc")?.let {
+        KycInfo(it.getString("status"), it.optString("legal_name", ""), it.str("date_of_birth"),
+            it.optString("address", ""), it.optString("emergency_contact", ""), it.optString("id_type", ""),
+            it.optString("id_last4", ""), it.str("submitted_at"), it.optString("note", ""))
+    },
+)
+
+// ---------------------------------------------------------------- CEO: team, settings, reconciliation
+
+data class TeamMember(
+    val id: Long, val username: String, val name: String, val role: String,
+    val branch: String, val active: Boolean, val reportsTo: Long?,
+) {
+    val roleLabel get() = if (role == "MANAGER") "Manager" else "Cashier"
+}
+
+fun JSONObject.toTeamMember(): TeamMember = TeamMember(
+    id = getLong("id"), username = getString("username"), name = getString("name"), role = getString("role"),
+    branch = optString("branch", ""), active = optBoolean("active", true),
+    reportsTo = if (isNull("reports_to")) null else getLong("reports_to"),
+)
+
+data class SecretStatus(val isSet: Boolean, val source: String, val hint: String) {
+    val label: String
+        get() = when {
+            !isSet && source == "unreadable" -> "saved but unreadable, please enter it again"
+            !isSet -> "not set"
+            source == "app" -> "saved in the app" + if (hint.isNotBlank()) " ($hint)" else ""
+            source == "server" -> "set on the server" + if (hint.isNotBlank()) " ($hint)" else ""
+            else -> "set"
+        }
+}
+
+data class PayclaimSettings(
+    val apiKey: SecretStatus, val webhookSecret: SecretStatus, val receivingNumber: String, val webhookUrl: String,
+)
+
+private fun JSONObject.secret(key: String): SecretStatus {
+    val o = getJSONObject(key)
+    return SecretStatus(o.getBoolean("set"), o.optString("source", "none"), o.optString("hint", ""))
+}
+
+fun JSONObject.toPayclaimSettings(): PayclaimSettings = PayclaimSettings(
+    apiKey = secret("api_key"), webhookSecret = secret("webhook_secret"),
+    receivingNumber = optString("receiving_number", ""), webhookUrl = optString("webhook_url", ""),
+)
+
+data class UnmatchedPayment(
+    val id: Long, val reason: String, val transactionId: String, val network: String, val amount: String?,
+    val payerName: String, val referenceCode: String, val createdAt: String, val resolved: Boolean, val note: String,
+) {
+    val reasonLabel: String
+        get() = when (reason) {
+            "RECEIVED_NO_CODE" -> "Paid without a code"
+            "REFERENCE_MISMATCH" -> "Code did not match a sale"
+            "HELD" -> "Held by Pay and Claim"
+            "AMOUNT_MISMATCH" -> "Wrong amount"
+            "LATE_CREDIT" -> "Arrived after the sale closed"
+            else -> reason
+        }
+}
+
+fun JSONObject.toUnmatched(): UnmatchedPayment = UnmatchedPayment(
+    id = getLong("id"), reason = getString("reason"), transactionId = optString("transaction_id", ""),
+    network = optString("network", ""), amount = str("amount"), payerName = optString("payer_name", ""),
+    referenceCode = optString("reference_code", ""), createdAt = optString("created_at", ""),
+    resolved = optBoolean("resolved", false), note = optString("resolution_note", ""),
+)
+
+// ---------------------------------------------------------------- password resets and email setup
+
+data class ResetRequest(val id: Long, val username: String, val name: String, val role: String, val requestedAt: String) {
+    val roleLabel get() = if (role == "MANAGER") "Manager" else "Cashier"
+}
+
+fun JSONObject.toResetRequest(): ResetRequest = ResetRequest(
+    id = getLong("id"), username = getString("username"), name = getString("name"),
+    role = getString("role"), requestedAt = optString("requested_at", ""),
+)
+
+data class EmailStatus(val keySet: Boolean, val keyUnreadable: Boolean, val keyHint: String, val sender: String, val ceoEmail: String) {
+    val keyLabel: String
+        get() = when {
+            keyUnreadable -> "saved but unreadable, please enter it again"
+            keySet -> "saved" + if (keyHint.isNotBlank()) " ($keyHint)" else ""
+            else -> "not set"
+        }
+}
+
+fun JSONObject.toEmailStatus(): EmailStatus {
+    val k = getJSONObject("api_key")
+    return EmailStatus(
+        keySet = k.getBoolean("set"), keyUnreadable = k.optBoolean("unreadable", false), keyHint = k.optString("hint", ""),
+        sender = optString("sender", ""), ceoEmail = optString("ceo_email", ""),
+    )
+}
+
+data class Product(
+    val id: Long, val name: String, val unit: String, val price: String, val lowLevel: String,
+    val active: Boolean, val available: String, val low: Boolean,
+)
+
+fun JSONObject.toProduct(): Product = Product(
+    id = getLong("id"), name = getString("name"), unit = getString("unit"), price = getString("price"),
+    lowLevel = getString("low_level"), active = getBoolean("active"), available = getString("available"),
+    low = getBoolean("low"),
+)
+
+data class StockRequest(
+    val id: Long, val productId: Long, val product: String, val unit: String, val kind: String,
+    val quantity: String, val approvedQuantity: String?, val note: String, val status: String,
+    val submittedBy: String, val submittedAt: String, val decidedBy: String?, val decisionNote: String,
+) {
+    val kindLabel get() = if (kind == "RECEIVE") "Stock received" else "Write off"
+    val statusLabel get() = when (status) {
+        "PENDING" -> "Waiting for the CEO"
+        "APPROVED" -> "Approved"
+        else -> "Rejected"
+    }
+}
+
+fun JSONObject.toStockRequest(): StockRequest = StockRequest(
+    id = getLong("id"), productId = getLong("product_id"), product = getString("product"), unit = getString("unit"),
+    kind = getString("kind"), quantity = getString("quantity"), approvedQuantity = str("approved_quantity"),
+    note = optString("note", ""), status = getString("status"), submittedBy = getString("submitted_by"),
+    submittedAt = optString("submitted_at", ""), decidedBy = str("decided_by"), decisionNote = optString("decision_note", ""),
+)
+
+data class Expense(
+    val id: Long, val date: String, val category: String, val item: String, val description: String,
+    val quantity: String?, val amount: String, val payee: String, val recordedBy: String,
+    val voided: Boolean, val voidReason: String,
+)
+
+fun JSONObject.toExpense(): Expense = Expense(
+    id = getLong("id"), date = getString("date"), category = getString("category"), item = optString("item", ""),
+    description = optString("description", ""), quantity = str("quantity"), amount = getString("amount"),
+    payee = optString("payee", ""), recordedBy = optString("recorded_by", ""), voided = optBoolean("voided", false),
+    voidReason = optString("void_reason", ""),
+)
+
+data class ExpenseOptions(val categories: List<String>, val feedItems: List<String>)
+
+data class DailyProduct(
+    val id: Long, val name: String, val unit: String, val opening: String, val received: String, val writtenOff: String,
+    val sold: String, val closing: String, val waitingReceived: String, val waitingWrittenOff: String,
+)
+
+fun JSONObject.toDaily(): DailyProduct = DailyProduct(
+    id = getLong("id"), name = getString("name"), unit = getString("unit"), opening = getString("opening"),
+    received = getString("received"), writtenOff = getString("written_off"), sold = getString("sold"),
+    closing = getString("closing"), waitingReceived = getString("waiting_received"),
+    waitingWrittenOff = getString("waiting_written_off"),
+)
+
+data class Flock(val id: Long, val name: String, val breed: String, val placedDate: String, val active: Boolean, val birds: Int)
+
+fun JSONObject.toFlock(): Flock = Flock(
+    id = getLong("id"), name = getString("name"), breed = optString("breed", ""), placedDate = optString("placed_date", ""),
+    active = optBoolean("active", true), birds = optInt("birds", 0),
+)
+
+data class FlockDay(
+    val id: Long, val name: String, val opening: Int, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
+    val closing: Int, val eggs: String, val layingRate: String, val mortality: String, val waiting: Boolean,
+)
+
+fun JSONObject.toFlockDay(): FlockDay = FlockDay(
+    id = getLong("id"), name = getString("name"), opening = getInt("opening"), deaths = getInt("deaths"),
+    culled = getInt("culled"), sold = getInt("sold"), added = getInt("added"), closing = getInt("closing"),
+    eggs = optString("eggs", "0.00"), layingRate = optString("laying_rate", ""), mortality = optString("mortality", "0"),
+    waiting = optBoolean("waiting", false),
+)
+
+data class FlockRequest(
+    val id: Long, val flock: String, val recordDate: String, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
+    val eggs: String, val cause: String, val status: String, val submittedBy: String, val submittedAt: String, val decisionNote: String,
+) {
+    val statusLabel get() = when (status) { "PENDING" -> "Waiting for the CEO"; "APPROVED" -> "Approved"; else -> "Rejected" }
+}
+
+fun JSONObject.toFlockRequest(): FlockRequest = FlockRequest(
+    id = getLong("id"), flock = getString("flock"), recordDate = getString("record_date"), deaths = getInt("deaths"),
+    culled = getInt("culled"), sold = getInt("sold"), added = getInt("added"), eggs = optString("eggs", "0.00"),
+    cause = optString("cause", ""), status = getString("status"), submittedBy = optString("submitted_by", ""),
+    submittedAt = getString("submitted_at"), decisionNote = optString("decision_note", ""),
+)

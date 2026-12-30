@@ -1,0 +1,95 @@
+// Bird records: placement, daily numbers, approval, automatic opening count, laying rate, reports.
+import assert from "node:assert/strict";
+import { api, makePerson, readyCashier, resetDatabase, sql } from "./helpers.ts";
+
+const t = (name: string, fn: () => Promise<void>) =>
+  Deno.test({ name, sanitizeOps: false, sanitizeResources: false, fn: async () => { await resetDatabase(); await fn(); } });
+
+const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+
+async function setup() {
+  const { manager } = await readyCashier();
+  const ceo = await makePerson("CEO");
+  const f = await api("POST", "flocks", { token: ceo.token, json: { name: "House 1", breed: "Isa Brown", birds: "2000", placed_date: day(10) } });
+  assert.equal(f.status, 201, JSON.stringify(f.body));
+  return { manager, ceo, flockId: f.body.id as number };
+}
+
+t("only the CEO places a flock, and managers can see it", async () => {
+  const { manager, flockId } = await setup();
+  assert.equal((await api("POST", "flocks", { token: manager.token, json: { name: "X1", birds: "10" } })).status, 403);
+  const list = await api("GET", "flocks", { token: manager.token });
+  assert.equal(list.body.flocks[0].birds, 2000);
+  assert.equal(list.body.flocks[0].id, flockId);
+  assert.equal((await api("POST", "flocks", { token: (await makePerson("CEO")).token, json: { name: "House 1", birds: "5" } })).status, 409);
+});
+
+t("a manager's numbers do nothing until the CEO approves, and the CEO can correct them", async () => {
+  const { manager, ceo, flockId } = await setup();
+  const r = await api("POST", "flocks/record", { token: manager.token, json: { date: day(1), lines: [{ flock_id: flockId, deaths: "12", culled: "3", eggs: "1500", cause: "Heat" }] } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal((await api("GET", "flocks", { token: manager.token })).body.flocks[0].birds, 2000);
+  const reqs = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests;
+  assert.equal(reqs.length, 1);
+  assert.equal((await api("POST", `flocks/requests/${reqs[0].id}/approve`, { token: manager.token, json: {} })).status, 403);
+  const ok = await api("POST", `flocks/requests/${reqs[0].id}/approve`, { token: ceo.token, json: { deaths: "10" } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await api("GET", "flocks", { token: ceo.token })).body.flocks[0].birds, 1987); // 2000 - 10 - 3
+  assert.equal((await api("POST", `flocks/requests/${reqs[0].id}/approve`, { token: ceo.token, json: {} })).status, 409);
+});
+
+t("opening birds fill in by themselves from yesterday, with laying rate and mortality", async () => {
+  const { manager, ceo, flockId } = await setup();
+  const send = async (d: string, line: Record<string, unknown>) => {
+    await api("POST", "flocks/record", { token: manager.token, json: { date: d, lines: [{ flock_id: flockId, ...line }] } });
+    const id = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((x: any) => x.status === "PENDING").id;
+    assert.equal((await api("POST", `flocks/requests/${id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  };
+  await send(day(2), { deaths: "20", eggs: "1400" });
+  await send(day(1), { deaths: "10", sold: "70", added: "100", eggs: "1600" });
+  const today = (await api("GET", `flocks/daily?date=${day(0)}`, { token: manager.token })).body.flocks[0];
+  assert.equal(today.opening, 2000 - 20 - 10 - 70 + 100); // 2000
+  const y = (await api("GET", `flocks/daily?date=${day(1)}`, { token: manager.token })).body.flocks[0];
+  assert.equal(y.opening, 1980);
+  assert.equal(y.closing, 2000);
+  assert.equal(y.deaths, 10);
+  assert.equal(y.sold, 70);
+  assert.equal(y.eggs, "1600.00");
+  assert.equal(y.laying_rate, "80"); // 1600 eggs / 2000 birds
+  assert.equal(y.mortality, "0.5"); // 10 / (1980 + 100)
+});
+
+t("duplicate days, impossible counts, future dates and bad numbers are refused", async () => {
+  const { manager, ceo, flockId } = await setup();
+  const post = (line: Record<string, unknown>, date = day(1)) =>
+    api("POST", "flocks/record", { token: manager.token, json: { date, lines: [{ flock_id: flockId, ...line }] } });
+  assert.equal((await post({ deaths: "-4" })).status, 400);
+  assert.equal((await post({ deaths: "two" })).status, 400);
+  assert.equal((await post({}, day(1))).status, 400);
+  assert.equal((await post({ deaths: "1" }, day(-3))).status, 400);
+  assert.equal((await post({ deaths: "1" }, day(30))).status, 400); // before placement
+  assert.equal((await post({ deaths: "1" })).status, 201);
+  assert.equal((await post({ deaths: "1" })).status, 409); // same flock, same day
+  const big = await api("POST", "flocks/record", { token: manager.token, json: { date: day(2), lines: [{ flock_id: flockId, deaths: "3000" }] } });
+  assert.equal(big.status, 201);
+  const id = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((x: any) => x.deaths === 3000).id;
+  assert.equal((await api("POST", `flocks/requests/${id}/approve`, { token: ceo.token, json: {} })).status, 409); // more than the birds there
+  assert.equal((await api("POST", `flocks/requests/${id}/reject`, { token: ceo.token, json: {} })).status, 400); // reason needed
+  assert.equal((await api("POST", `flocks/requests/${id}/reject`, { token: ceo.token, json: { note: "Recount" } })).status, 200);
+  assert.equal((await post({ deaths: "3" }, day(2))).status, 201); // may resubmit after a rejection
+});
+
+t("the CEO's own record counts at once, and the flock report downloads", async () => {
+  const { ceo, manager, flockId } = await setup();
+  const r = await api("POST", "flocks/record", { token: ceo.token, json: { date: day(1), lines: [{ flock_id: flockId, deaths: "5", eggs: "900" }] } });
+  assert.equal(r.status, 201);
+  assert.equal((await api("GET", "flocks", { token: ceo.token })).body.flocks[0].birds, 1995);
+  const rep = await api("GET", `reports/flocks?from=${day(1)}&to=${day(1)}`, { token: manager.token });
+  assert.equal(rep.status, 200);
+  const text = await rep.res.text();
+  assert.match(text, /Opening birds/);
+  assert.match(text, /House 1/);
+  const [{ n }] = await sql`select count(*)::int as n from farm.flock_movements`;
+  assert.equal(n, 2);
+  await assert.rejects(() => sql`update farm.flock_movements set delta = 9`);
+});

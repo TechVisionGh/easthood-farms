@@ -1,0 +1,98 @@
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "supabase/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", "supabase/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ef
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm ci
+        working-directory: desktop
+      - run: npm test
+        working-directory: desktop
+      - name: Run the whole app against the real backend code
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ef
+        run: |
+          deno run -A supabase/tests/dev_server.ts &
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8787/test/emails && break; sleep 1; done
+          mkdir -p shots
+          cd desktop && xvfb-run -a -s "-screen 0 1400x1000x24" node test/e2e.js ../shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-screens
+          path: shots
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Set the version and server address
+        run: |
+          npm version "1.0.${{ github.run_number }}" --no-git-tag-version
+          if ($env:API_BASE_URL) { @{ apiBaseUrl = $env:API_BASE_URL } | ConvertTo-Json | Set-Content config.json }
+          else { echo "::warning::The repository variable API_BASE_URL is not set, so this build has no server address and is not published." }
+      - run: npm run dist
+      - name: Install it and start it once
+        run: |
+          $setup = (Get-ChildItem dist/*Setup*.exe)[0].FullName
+          Start-Process $setup -ArgumentList "/S" -Wait
+          $exe = "$env:LOCALAPPDATA/Programs/easthood-farms-desktop/Easthood Farms.exe"
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Easthood Farms.exe")[0].FullName }
+          $out = "$env:RUNNER_TEMP/self-test.json"
+          Start-Process $exe -ArgumentList "--self-test","--out=$out" -Wait
+          Get-Content $out
+          $r = Get-Content $out | ConvertFrom-Json
+          if (-not ($r.encryption -and $r.page -and $r.updater)) { throw "The installed app is missing something." }
+          if ($r.hello -in @("Error","Unknown","")) { throw "The Windows Hello check did not run." }
+          if (-not $r.location) { throw "The location check did not run." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easthood-farms-windows
+          path: desktop/dist/*Setup*.exe
+      # latest.yml is what installed copies read to find a newer version.
+      - name: Publish a release
+        if: github.ref == 'refs/heads/main' && vars.API_BASE_URL != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist/*Setup*.exe, dist/*.blockmap, dist/latest.yml | ForEach-Object FullName
+          gh release create "v1.0.${{ github.run_number }}" @files --target "${{ github.sha }}" --title "Easthood Farms for Windows 1.0.${{ github.run_number }}" --notes "Download the Setup file and run it. Installed copies offer this update by themselves."
+          if ($LASTEXITCODE) { exit 1 }
