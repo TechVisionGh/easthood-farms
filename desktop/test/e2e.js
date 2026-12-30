@@ -19,7 +19,7 @@ const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 
 async function open() {
   app = await _electron.launch({
-    args: [path.join(__dirname, ".."), ...(process.platform === "linux" ? ["--no-sandbox", "--password-store=basic"] : []), "--use-fake-device-for-media-stream"],
+    args: [path.join(__dirname, ".."), ...(process.platform === "linux" ? ["--no-sandbox", "--password-store=basic", "--disable-gpu"] : []), "--use-fake-device-for-media-stream"],
     env: { ...process.env, EF_API_BASE_URL: `${HOST}/api/v1/`, EF_USER_DATA: path.join(tmp, "data"), EF_SAVE_DIR: saves, EF_TEST_STORAGE: "1",
       EF_FAKE_LOCATION: JSON.stringify({ latitude: 5.6037, longitude: -0.187, accuracy: 25 }) },
   });
@@ -37,7 +37,9 @@ const see = (text) => page.getByText(text).first().waitFor();
 const notice = (text) => page.locator(".notice", { hasText: text }).waitFor();
 const spoken = (text) => page.locator("#say", { hasText: text }).waitFor({ state: "attached" });
 const menu = (name) => page.getByRole("navigation").getByRole("button", { name, exact: true }).click();
-const shot = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }); } };
+const shot = async (name) => { if (shots) { await page.waitForTimeout(250);
+  // Pictures are extras for people to look at. A machine that cannot take one does not fail the test.
+  await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }).catch(() => console.log(`(no picture ${name})`)); } };
 async function step(name, fn) { process.stdout.write(`${name} ... `); await fn(); console.log("ok"); }
 
 async function signIn(role, username, password = PASSWORD) {
