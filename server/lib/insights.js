@@ -131,7 +131,8 @@ export async function flockInsights(q,id) {
   const latest=summarizeWeek(days.filter(d=>d.date>=offset(today,-7)),prices.eggPrice,prices.birdPrice);
   const previous=summarizeWeek(days.filter(d=>d.date<offset(today,-7)),prices.eggPrice,prices.birdPrice);
   // A closed flock or a flock whose population changed is not a stable forecasting basis.
-  if(!f.is_active || days.slice(-7).some(d=>d.closing!==days.at(-1)?.closing)) latest.forecast_eggs=null;
+  const [live] = await q`select coalesce(sum(delta),0) as n from farm.flock_movements where flock_id=${id}`;
+  if(!f.is_active || Number(live.n)!==days.at(-1)?.closing || days.slice(-7).some(d=>d.closing!==days.at(-1)?.closing)) latest.forecast_eggs=null;
   return {flock:{id:Number(f.id),name:f.name,active:!!f.is_active,placed_date:iso(f.placed_date)},end,
     current:latest,previous,days:days.reverse(),targets:{laying_rate:targets?.laying_rate==null?null:Number(targets.laying_rate),
       feed_kg_per_crate:targets?.feed_kg_per_crate==null?null:Number(targets.feed_kg_per_crate)},

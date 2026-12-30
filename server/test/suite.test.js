@@ -724,4 +724,7 @@ test("flock insights: permissions, weekly metrics, traceability resolution and v
   r=await api("GET",route+"/insights",{token:ceo.token});
   assert.equal(r.body.operations[0].resolution,"Checked and completed");
   assert.equal(r.body.operations[0].open,false);
+  assert.equal((await api("POST","flocks/record",{token:ceo.token,json:{date:recentDate(0),lines:[{flock_id:flock,sold:1}]}})).status,201);
+  r=await api("GET",route+"/insights",{token:ceo.token});
+  assert.equal(r.body.current.forecast_eggs,null);
 });

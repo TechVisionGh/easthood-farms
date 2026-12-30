@@ -1021,9 +1021,9 @@ function FlockInsights({ id }) {
   return html`<${Page} title=${"Performance & biosecurity: "+f.flock.name}>
     <section class="dashboard-banner"><div><h2>Last seven completed days</h2><p>Through ${f.end} · ${w.recorded_days} of 7 days approved · ${w.feed_days} days with feed records</p></div></section>
     <${MetricTiles} items=${[
-      {label:"Eggs",value:shown(w.eggs),detail:w.eggs==null?"":w.crates+" crates + "+w.loose_eggs+" loose eggs"},
+      {label:"Eggs",value:shown(w.eggs),detail:w.eggs==null?"":w.crates+" crates + "+w.loose_eggs+" loose eggs; previous: "+shown(p.eggs," eggs")},
       {label:"Laying rate",value:shown(w.laying_rate,"%"),detail:"Previous week: "+shown(p.laying_rate,"%")},
-      {label:"Feed per crate",value:shown(w.feed_kg_per_crate," kg"),detail:w.matched_days+" days with both feed and egg records"},
+      {label:"Feed per crate",value:shown(w.feed_kg_per_crate," kg"),detail:w.matched_days+" matched days; previous: "+shown(p.feed_kg_per_crate," kg")},
       {label:"Next 7 days forecast",value:shown(w.forecast_eggs),detail:w.forecast_eggs==null?"Requires 7 approved days and stable bird counts":"Eggs, assuming recent production continues"},
       {label:"Deaths recorded",value:w.deaths,detail:"Previous week: "+p.deaths},
       {label:"Estimated margin",value:"GHS "+w.estimated_margin,detail:"Previous: GHS "+p.estimated_margin}

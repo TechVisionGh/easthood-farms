@@ -43,9 +43,9 @@ fun FlockInsightsScreen(vm: AppViewModel, id: Long) {
         val p=f.previous
         FarmBanner("Last seven completed days","Through " + f.end + " · " + w.recordedDays + " of 7 days approved · " + w.feedDays + " days with feed records")
         FarmMetricGrid(listOf(
-            FarmMetric("Eggs",shown(w.eggs), if(w.eggs==null) "" else w.crates + " crates + " + w.looseEggs + " loose eggs"),
+            FarmMetric("Eggs",shown(w.eggs), if(w.eggs==null) "" else w.crates + " crates + " + w.looseEggs + " loose eggs; previous: " + shown(p.eggs," eggs")),
             FarmMetric("Laying rate",shown(w.laying,"%"),"Previous week: " + shown(p.laying,"%")),
-            FarmMetric("Feed per crate",shown(w.feedPerCrate," kg"),w.matchedDays.toString() + " days with both feed and egg records"),
+            FarmMetric("Feed per crate",shown(w.feedPerCrate," kg"),w.matchedDays.toString() + " matched days; previous: " + shown(p.feedPerCrate," kg")),
             FarmMetric("Next 7 days forecast",shown(w.forecast),if(w.forecast==null) "Requires 7 approved days and stable bird counts" else "Eggs, assuming production continues"),
             FarmMetric("Deaths recorded",w.deaths.toString(),"Previous week: " + p.deaths),
             FarmMetric("Estimated margin","GHS " + w.margin,"Previous: GHS " + p.margin)
