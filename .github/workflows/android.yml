@@ -44,7 +44,13 @@ jobs:
         run: |
           publish=true
           if [ -n "$EF_KEYSTORE_BASE64" ] && [ -n "$EF_KEYSTORE_PASSWORD" ]; then
-            echo "$EF_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/easthood-farms.jks"
+            # Strip anything that is not a base64 character, so line-wrapping or stray
+            # whitespace introduced when the secret was pasted does not break decoding.
+            printf '%s' "$EF_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$RUNNER_TEMP/easthood-farms.jks"
+            if [ ! -s "$RUNNER_TEMP/easthood-farms.jks" ]; then
+              echo "::error::EF_KEYSTORE_BASE64 did not decode to a keystore. Re-copy the entire contents of easthood-farms.jks.base64 into the secret."
+              exit 1
+            fi
             echo "EF_KEYSTORE_FILE=$RUNNER_TEMP/easthood-farms.jks" >> "$GITHUB_ENV"
           else
             echo "::warning::The signing secrets EF_KEYSTORE_BASE64 and EF_KEYSTORE_PASSWORD are not set, so this APK is for testing only and is not published."
