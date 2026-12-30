@@ -71,10 +71,17 @@ const LocationHelp = () => html`<${Btn} secondary onClick=${() => ef.openLocatio
 const everyMinutes = () => Math.max(1, Math.floor(vm.me.policy.ping_interval_seconds / 60));
 
 function AppLockToggle() {
-  if (!vm.boot?.lockAvailable) return null;
+  const [pin, setPin] = useState("");
+  const [show, setShow] = useState(false);
   return html`<${Section} title="App lock">
-    <p>Ask for Windows Hello (fingerprint, face or PIN) when the app is opened, or when you come back after a short time away.</p>
-    <${Check} label="Lock with Windows Hello" checked=${vm.lockOn} onChange=${V.turnLock} /><//>`;
+    <p>Lock the app when it is opened, or when you come back after a short time away. Unlock with Windows Hello, or with a PIN you set here.</p>
+    ${vm.helloAvailable && html`<${Check} label="Lock with Windows Hello (fingerprint, face or PIN)" checked=${vm.lockOn} onChange=${V.turnLock} />`}
+    <p>App PIN: ${vm.hasPin ? "set" : "not set"}. A PIN works even on a computer with no fingerprint.</p>
+    <${Field} label=${vm.hasPin ? "New PIN (4 to 8 digits)" : "Set a PIN (4 to 8 digits)"} type=${show ? "text" : "password"}
+      value=${pin} onInput=${(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+    <${ShowToggle} checked=${show} onChange=${setShow} />
+    <${Btn} enabled=${free() && pin.length >= 4} onClick=${async () => { await V.setPin(pin); setPin(""); }}>${vm.hasPin ? "Change PIN" : "Set PIN"}<//>
+    ${vm.hasPin && html`<${Btn} secondary enabled=${free()} onClick=${V.clearPin}>Remove PIN<//>`}<//>`;
 }
 
 function CashierHome() {
@@ -873,13 +880,21 @@ function RecordFlocks() {
 export function Locked() {
   const [note, setNote] = useState(null);
   const [asking, setAsking] = useState(false);
-  const ask = async () => { setAsking(true); setNote(null); setNote(await V.unlock()); setAsking(false); };
-  useLoad(ask);
+  const [pin, setPin] = useState("");
+  const [show, setShow] = useState(false);
+  const hello = async () => { setAsking(true); setNote(null); setNote(await V.unlock()); setAsking(false); };
+  const enterPin = async () => { setAsking(true); setNote(null); const m = await V.unlockPin(pin); setPin(""); setNote(m); setAsking(false); };
+  useLoad(() => { if (vm.helloAvailable) return hello(); });
   return html`<${Page} title="Easthood Farms is locked" showBack=${false}><div class="narrow">
     <div class="center"><${Logo} size="96" described /></div>
-    <p>Use Windows Hello (your fingerprint, face or PIN) to open the app.</p>
+    ${vm.helloAvailable && html`<p>Use Windows Hello (your fingerprint, face or PIN) to open the app.</p>`}
+    ${vm.hasPin && html`<div>
+      <${Field} label="App PIN" type=${show ? "text" : "password"} value=${pin}
+        onInput=${(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+      <${ShowToggle} checked=${show} onChange=${setShow} />
+      <${Btn} enabled=${!asking && pin.length >= 4} onClick=${enterPin}>Unlock with PIN<//></div>`}
     <p role="status">${note}</p>
-    <${Actions}><${Btn} enabled=${!asking} onClick=${ask}>Unlock<//><${Btn} secondary onClick=${V.logout}>Sign out<//><//></div><//>`;
+    <${Actions}>${vm.helloAvailable && html`<${Btn} enabled=${!asking} onClick=${hello}>Use Windows Hello<//>`}<${Btn} secondary onClick=${V.logout}>Sign out<//><//></div><//>`;
 }
 export const Starting = () => html`<${Page} title="Easthood Farms" showBack=${false}>
   <div class="center"><${Logo} size="96" described /><p role="status">Opening your account. Please wait a moment.</p></div><//>`;

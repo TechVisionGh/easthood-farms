@@ -8,7 +8,7 @@ const EMPTY = {
 };
 
 export const vm = {
-  ...EMPTY, boot: null, starting: true, locked: false, lockOn: false, busy: 0, message: null, messageSeq: 0, update: {}, tracking: false,
+  ...EMPTY, boot: null, starting: true, locked: false, lockOn: false, hasPin: false, helloAvailable: false, busy: 0, message: null, messageSeq: 0, update: {}, tracking: false,
   stack: [{ name: "Login", key: 0 }],
   get screen() { return vm.stack.at(-1); },
   get isCeo() { return vm.me?.user.role === "CEO" || vm.me?.user.role === "DEVELOPER"; },
@@ -81,7 +81,7 @@ export async function start() {
     if (type === "resumed" && vm.me) refreshMe();
   });
   const boot = await ask(ef.boot());
-  set({ boot, locked: boot.locked, lockOn: boot.lockOn, update: boot.update, starting: boot.signedIn && !boot.locked });
+  set({ boot, locked: boot.locked, lockOn: boot.lockOn, hasPin: boot.hasPin, helloAvailable: boot.helloAvailable, update: boot.update, starting: boot.signedIn && !boot.locked });
   if (boot.crash) say(`The app closed unexpectedly last time. Technical note: ${boot.crash}`);
   if (vm.starting) await openSaved();
 }
@@ -124,6 +124,26 @@ export const turnLock = (on) => guarded(async () => {
   set({ lockOn: await ask(ef.setLock(on)) });
   say(vm.lockOn ? "App lock is on." : "App lock is off.");
 });
+
+export const setPin = (pin) => guarded(async () => {
+  const d = await ask(ef.setPin(pin));
+  if (!d.ok) { say(d.message); return; }
+  set({ hasPin: true, lockOn: d.lockOn });
+  say("App PIN set. The app will ask for it when it locks.");
+});
+export const clearPin = () => guarded(async () => {
+  const d = await ask(ef.clearPin());
+  set({ hasPin: false, lockOn: d.lockOn });
+  say("App PIN removed.");
+});
+export async function unlockPin(pin) {
+  const r = await ef.unlockPin(pin);
+  const d = r.ok ? r.data : { unlocked: false, message: r.error };
+  if (!d.unlocked) return d.message;
+  set({ locked: false });
+  if (!vm.me) await openSaved();
+  return null;
+}
 export const refreshMe = async () => { try { set({ me: await get("me") }); } catch { /* checked again later */ } };
 export const startUpdate = () => ef.update();
 

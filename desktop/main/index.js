@@ -89,7 +89,7 @@ function start() {
 
   // ---------------------------------------------------------------- lock
 
-  const lockOn = () => helloReady && store.prefs.lock !== false;
+  const lockOn = () => (helloReady || store.hasPin) && store.prefs.lock !== false;
   const noteLeft = () => { if (!leftAt) leftAt = Date.now(); };
   function lockIfAway() {
     const away = leftAt ? Date.now() - leftAt : 0;
@@ -246,7 +246,7 @@ function start() {
       const crashAt = store.takePref("lastCrashAt");
       return {
         configured: api.isConfigured, version: app.getVersion(), signedIn: !!store.token, locked,
-        lockAvailable: helloReady, lockOn: lockOn(), update,
+        lockAvailable: helloReady || store.hasPin, helloAvailable: helloReady, hasPin: store.hasPin, lockOn: lockOn(), update,
         lastUsername: store.prefs.lastUsername ?? "", lastRole: store.prefs.lastRole ?? "CASHIER",
         crash: crash && Date.now() - (crashAt ?? 0) < 6 * 3600_000 ? crash.split("\n")[0].slice(0, 160) : null,
       };
@@ -335,6 +335,20 @@ function start() {
         DisabledByPolicy: "Windows Hello is turned off on this computer.",
       }[result] ?? "Windows Hello did not answer.";
       return { unlocked: false, message: `Not unlocked: ${reason} Press Unlock to try again, or sign out.` };
+    }, { whileLocked: true });
+
+    // The in-app PIN: an unlock code that works with no fingerprint and on any computer.
+    handle("set-pin", (pin) => {
+      const digits = String(pin ?? "").trim();
+      if (!/^\d{4,8}$/.test(digits)) return { ok: false, message: "The PIN must be 4 to 8 digits." };
+      store.setPin(digits);
+      store.setPrefs({ lock: true });
+      return { ok: true, hasPin: true, lockOn: lockOn() };
+    });
+    handle("clear-pin", () => { store.clearPin(); return { ok: true, hasPin: false, lockOn: lockOn() }; });
+    handle("unlock-pin", (pin) => {
+      if (store.verifyPin(String(pin ?? "").trim())) { locked = false; return { unlocked: true }; }
+      return { unlocked: false, message: "That PIN is not right. Try again, or sign out." };
     }, { whileLocked: true });
 
     handle("update", () => {
