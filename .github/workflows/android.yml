@@ -50,20 +50,19 @@ jobs:
             echo "::warning::The signing secrets EF_KEYSTORE_BASE64 and EF_KEYSTORE_PASSWORD are not set, so this APK is for testing only and is not published."
             publish=false
           fi
-          if [ -z "$API_BASE_URL" ]; then
-            echo "::warning::The repository variable API_BASE_URL is not set, so this APK has no server address and is not published."
-            publish=false
-          fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
-      # Set the repository variable API_BASE_URL (Settings > Secrets and variables > Actions > Variables)
-      # to your Supabase function, https://YOUR-PROJECT-REF.supabase.co/functions/v1/api/v1/
+      # The backend address defaults to android/gradle.properties (https://api.techvisiongh.com/api/v1/).
+      # To point a build somewhere else, set the repository variable API_BASE_URL
+      # (Settings > Secrets and variables > Actions > Variables) and it overrides the default.
       - name: Build debug APK
         env:
           EF_KEYSTORE_PASSWORD: ${{ secrets.EF_KEYSTORE_PASSWORD }}
         run: |
           set +e
-          gradle assembleDebug -PversionCode=${{ github.run_number }} -PapiBaseUrl="${{ vars.API_BASE_URL }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          base="${{ vars.API_BASE_URL }}"
+          if [ -n "$base" ]; then api_arg=(-PapiBaseUrl="$base"); else api_arg=(); fi
+          gradle assembleDebug -PversionCode=${{ github.run_number }} "${api_arg[@]}" 2>&1 | tee "$RUNNER_TEMP/build.log"
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
             grep -E "^e: |error:|What went wrong" -A2 "$RUNNER_TEMP/build.log" | head -40 | while IFS= read -r l; do echo "::error::${l//%/ pct }"; done
