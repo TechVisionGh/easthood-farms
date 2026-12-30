@@ -740,6 +740,7 @@ export function createApp() {
 
   app.use("/api/v1", api);
   app.get("/health", (_req, res) => res.json({ ok: true }));
+  app.get("/", (_req, res) => res.json({ service: "Easthood Farms API", ok: true }));
   app.use((req, res) => res.status(404).json({ error: "Not found." }));
   return app;
 }
