@@ -14,13 +14,17 @@ const int = (name, fallback) => {
 };
 
 /** Accepts either a single DATABASE_URL (mysql://user:pass@host:port/name) or the separate DB_* vars. */
+// On Hostinger shared hosting the Node.js app must reach MySQL over TCP at 127.0.0.1: "localhost" can
+// resolve to IPv6 (::1), and the database user has no grant there. Normalise it so either form works.
+const tcpHost = (host) => (host === "localhost" ? "127.0.0.1" : host);
+
 function database() {
   const url = env("DATABASE_URL");
   if (url) {
     try {
       const u = new URL(url);
       return {
-        dbHost: decodeURIComponent(u.hostname),
+        dbHost: tcpHost(decodeURIComponent(u.hostname)),
         dbPort: Number(u.port || 3306),
         dbUser: decodeURIComponent(u.username),
         dbPassword: decodeURIComponent(u.password),
@@ -29,7 +33,7 @@ function database() {
     } catch { /* fall through to DB_* vars */ }
   }
   return {
-    dbHost: env("DB_HOST", "127.0.0.1"),
+    dbHost: tcpHost(env("DB_HOST", "127.0.0.1")),
     dbPort: int("DB_PORT", 3306),
     dbUser: env("DB_USER", "root"),
     dbPassword: env("DB_PASSWORD"),
