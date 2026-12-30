@@ -239,16 +239,29 @@ export const loadHome = () => guarded(async () => {
   const user = vm.me?.user.id, role = vm.me?.user.role;
   const day = today();
   set({ overview: null, staff: [] });
-  const [staff, flocks, daily, requests, alerts, farmAlerts] = await Promise.allSettled([
-    get("staff"), get("flocks"), get("flocks/daily", {date: day}), get("flocks/requests"), get("stock/alerts"), get("flocks/alerts"),
-  ]);
+  // One request for the whole overview. Fall back to the older per-section calls if an older
+  // backend has no /home endpoint, so nothing regresses.
+  let h;
+  try {
+    h = await get("home", { date: day });
+  } catch {
+    const [staff, flocks, daily, requests, alerts, farmAlerts] = await Promise.allSettled([
+      get("staff"), get("flocks"), get("flocks/daily", { date: day }), get("flocks/requests"), get("stock/alerts"), get("flocks/alerts"),
+    ]);
+    const val = (r, key) => (r.status === "fulfilled" ? r.value[key] : null);
+    h = {
+      staff: val(staff, "staff"), flocks: val(flocks, "flocks"), daily: val(daily, "flocks"),
+      requests: val(requests, "requests"), alerts: val(alerts, "alerts"),
+      vaccines: val(farmAlerts, "vaccines"), operations: val(farmAlerts, "operations"),
+    };
+  }
   if (request !== homeLoad || vm.me?.user.id !== user || vm.me?.user.role !== role) return;
-  const val = (r, key) => r.status === "fulfilled" ? r.value[key] : null;
-  const people = val(staff, "staff");
   set({
-    staff: people ?? [],
-    overview: { ...farmOverview({staff: people, flocks: val(flocks, "flocks"), daily: val(daily, "flocks"),
-      requests: val(requests, "requests"), alerts: val(alerts, "alerts")}), day, staffUnavailable: people == null, vaccines: val(farmAlerts,"vaccines"), operations: val(farmAlerts,"operations") },
+    staff: h.staff ?? [],
+    overview: {
+      ...farmOverview({ staff: h.staff, flocks: h.flocks, daily: h.daily, requests: h.requests, alerts: h.alerts }),
+      day, staffUnavailable: h.staff == null, vaccines: h.vaccines, operations: h.operations,
+    },
   });
 });
 export const loadStaff = () => guarded(async () => set({ staff: (await get("staff")).staff }));

@@ -387,6 +387,24 @@ route("GET", "staff", MANAGERS, async ({ sql, user }) => {
   return json({ staff: await Promise.all(cashiers.map((c) => staffRow(sql, c))) });
 });
 
+// One round-trip for the home screen: all the overview sections at once, each degrading on its own.
+route("GET", "home", MANAGERS, async ({ req, sql, user }) => {
+  const isCeo = user.role === "CEO";
+  const date = new URL(req.url).searchParams.get("date") ?? undefined;
+  const staffList = async () => {
+    const cashiers = await sql`select * from farm.employees
+      where (role = 'CASHIER' or (role = 'MANAGER' and ${isCeo})) and (${isCeo} or reports_to = ${user.id})
+      order by (role = 'MANAGER') desc, full_name, username`;
+    return await Promise.all(cashiers.map((c) => staffRow(sql, c)));
+  };
+  const r = await Promise.allSettled([
+    staffList(), listFlocks(sql), flockDaily(sql, date), listFlockRequests(sql, user),
+    lowStockAlerts(sql), farmHealthAlerts(sql), farmOperationsAlerts(sql),
+  ]);
+  const v = (i: number) => (r[i].status === "fulfilled" ? (r[i] as PromiseFulfilledResult<unknown>).value : null);
+  return json({ staff: v(0), flocks: v(1), daily: v(2), requests: v(3), alerts: v(4), vaccines: v(5), operations: v(6) });
+});
+
 route("GET", "staff/:id", MANAGERS, async ({ sql, user, params }) => {
   const employee = await visibleMonitored(sql, user, Number(params[0]));
   const [row, shifts, pings, [kyc]] = await Promise.all([

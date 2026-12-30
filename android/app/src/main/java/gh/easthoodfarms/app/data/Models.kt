@@ -474,6 +474,11 @@ fun JSONObject.toFlockRequest(): FlockRequest = FlockRequest(
 
 data class VaccineReminder(val flockId: Long, val flock: String, val name: String, val date: String, val status: String)
 data class OperationAlert(val flockId: Long, val flock: String, val count: Int)
+data class HomeFeed(
+    val staff: List<StaffRow>?, val flocks: List<Flock>?, val daily: List<FlockDay>?,
+    val requests: List<FlockRequest>?, val stockAlertCount: Int?, val farmAlerts: FarmAlerts,
+)
+
 data class FarmAlerts(val vaccines: List<VaccineReminder>, val operations: List<OperationAlert>)
 private fun JSONObject.toVaccineReminder() = VaccineReminder(getLong("flock_id"), optString("flock"), optString("name"), getString("date"), getString("status"))
 fun JSONObject.toFarmAlerts() = FarmAlerts(list("vaccines").map { it.toVaccineReminder() }, list("operations").map { OperationAlert(it.getLong("flock_id"), it.getString("flock"), it.getInt("open_count")) })

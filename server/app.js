@@ -431,6 +431,26 @@ export function createApp() {
     res.json({ staff: await Promise.all(cashiers.map((c) => staffRow(sql, c))) });
   });
 
+  // One round-trip for the home screen: gather every section the overview needs at once, so the app
+  // makes a single request instead of six. Each section degrades on its own (null) if its query fails.
+  route("get", "/home", MANAGERS, async (req, res) => {
+    const sql = db();
+    const isCeo = isCeoLike(req.user.role);
+    const day = typeof req.query.date === "string" && req.query.date ? req.query.date : undefined;
+    const staffList = async () => {
+      const cashiers = await sql`select * from farm.employees
+        where (role = 'CASHIER' or (role = 'MANAGER' and ${isCeo})) and (${isCeo} or reports_to = ${req.user.id})
+        order by (role = 'MANAGER') desc, full_name, username`;
+      return await Promise.all(cashiers.map((c) => staffRow(sql, c)));
+    };
+    const r = await Promise.allSettled([
+      staffList(), listFlocks(sql), flockDaily(sql, day), listFlockRequests(sql, req.user),
+      lowStockAlerts(sql), farmHealthAlerts(sql), farmOperationsAlerts(sql),
+    ]);
+    const v = (i) => (r[i].status === "fulfilled" ? r[i].value : null);
+    res.json({ staff: v(0), flocks: v(1), daily: v(2), requests: v(3), alerts: v(4), vaccines: v(5), operations: v(6) });
+  });
+
   route("get", "/staff/:id", MANAGERS, async (req, res) => {
     const sql = db();
     const employee = await visibleMonitored(sql, req.user, Number(req.params.id));

@@ -517,6 +517,7 @@ async function main() {
     for (const r2 of ["GET credit", "POST kyc", "GET staff/$id/kyc/id", "GET staff/$id/kyc/selfie",
       ...["sales", "cashiers", "movements", "stock", "daily", "flocks", "credit", "expenses", "summary"].map((n) => `GET reports/${n}`)]) android.add(r2);
     android.delete("POST stock/requests"); // in Api.kt, but no Android screen calls it: the daily record replaced it
+    android.delete("GET staff"); // the desktop overview, and its KYC-pending count, now come from GET /home in one request
     const used = new Set(await (await fetch(`${HOST}/test/calls`)).json());
     const missing = [...android].filter((c) => !used.has(c));
     console.log(`\n  ${android.size} Android requests, missing on desktop: ${missing.join(", ") || "none"}`);

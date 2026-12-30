@@ -536,31 +536,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val date = java.time.LocalDate.now().toString()
         homeOverview = null
         staff = emptyList()
-        coroutineScope {
-            val flocks = async { optionalHomeFeed { api.flocks() } }
-            val daily = async { optionalHomeFeed { api.flockDay(date) } }
-            val requests = async { optionalHomeFeed { api.flockRequests() } }
-            val alerts = async { optionalHomeFeed { api.stockAlerts() } }
-            val team = async { optionalHomeFeed { api.staff() } }
-            val farmAlerts = async { optionalHomeFeed { api.farmAlerts() } }
-            val active = flocks.await()?.filter { it.active }
-            val rows = daily.await()
-            val approved = rows?.filter { it.recorded }
-            val eggs = when {
-                approved.isNullOrEmpty() -> if (rows?.isEmpty() == true) "0" else null
-                else -> approved.fold(java.math.BigDecimal.ZERO) { total, row ->
-                    total + (row.eggs.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
-                }.stripTrailingZeros().toPlainString()
-            }
-            val pending = requests.await()?.count { it.status == "PENDING" }
-            val stockAlerts = alerts.await()?.size
-            val people = team.await()
-            val farmWarnings = farmAlerts.await()
-            if (app.tokens.token != token || me?.userId != session.userId || me?.role != session.role) return@coroutineScope
-            staff = people.orEmpty()
-            homeOverview = HomeOverview(date, active?.sumOf { it.birds.toLong() }, active?.size, eggs,
-                approved?.size, rows?.size, pending, stockAlerts, people?.count { it.onShift }, people?.size, farmWarnings)
+        val feed = optionalHomeFeed { api.home(date) }
+        if (app.tokens.token != token || me?.userId != session.userId || me?.role != session.role) return@guarded
+        val active = feed?.flocks?.filter { it.active }
+        val rows = feed?.daily
+        val approved = rows?.filter { it.recorded }
+        val eggs = when {
+            approved.isNullOrEmpty() -> if (rows?.isEmpty() == true) "0" else null
+            else -> approved.fold(java.math.BigDecimal.ZERO) { total, row ->
+                total + (row.eggs.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
+            }.stripTrailingZeros().toPlainString()
         }
+        val pending = feed?.requests?.count { it.status == "PENDING" }
+        val people = feed?.staff
+        staff = people.orEmpty()
+        homeOverview = HomeOverview(date, active?.sumOf { it.birds.toLong() }, active?.size, eggs,
+            approved?.size, rows?.size, pending, feed?.stockAlertCount, people?.count { it.onShift }, people?.size, feed?.farmAlerts)
     }
 
     fun loadStaffDetail(id: Long) = guarded {

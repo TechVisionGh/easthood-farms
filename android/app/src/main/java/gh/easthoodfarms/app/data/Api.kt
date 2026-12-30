@@ -392,7 +392,23 @@ class Api(
     }
     suspend fun flockEnvironment(id: Long): FlockEnvironment = call("GET", "flocks/$id/environment").toFlockEnvironment()
     suspend fun recordEnvironment(id: Long, body: JSONObject) { call("POST", "flocks/$id/environment", body) }
-    suspend fun farmAlerts(): FarmAlerts = call("GET", "flocks/alerts").toFarmAlerts()
+    // One request for the whole home overview, so the app makes a single round-trip after signing in.
+    // Each section is null when its own query failed server-side, so the overview degrades gracefully.
+    suspend fun home(date: String): HomeFeed {
+        val j = callQuery("home?date=$date")
+        fun <T> arrOf(key: String, f: (JSONObject) -> T): List<T>? {
+            val a = j.optJSONArray(key) ?: return null
+            return (0 until a.length()).map { f(a.getJSONObject(it)) }
+        }
+        return HomeFeed(
+            staff = arrOf("staff") { it.toStaffRow() },
+            flocks = arrOf("flocks") { it.toFlock() },
+            daily = arrOf("daily") { it.toFlockDay() },
+            requests = arrOf("requests") { it.toFlockRequest() },
+            stockAlertCount = j.optJSONArray("alerts")?.length(),
+            farmAlerts = j.toFarmAlerts(),
+        )
+    }
     suspend fun flockInsights(id: Long): FlockInsights = call("GET", "flocks/$id/insights").toFlockInsights()
     suspend fun recordOperation(id: Long, body: JSONObject) { call("POST", "flocks/$id/operations", body) }
     suspend fun resolveOperation(id: Long, entry: Long, resolution: String) { call("POST", "flocks/$id/operations/$entry/resolve", JSONObject().put("resolution",resolution)) }
