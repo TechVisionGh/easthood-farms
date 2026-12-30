@@ -233,7 +233,7 @@ async function main() {
     await click("Start KYC");
     for (const [l, v] of [["Full legal name", "Ama Mensah"], ["Date of birth (YYYY-MM-DD)", "1995-04-12"], ["Residential address", "12 Farm Road, Kumasi"],
       ["Emergency contact name", "Kojo Mensah"], ["Emergency contact phone", "0241234567"], ["ID number", "GHA-123456789-0"]]) await fill(l, v);
-    await page.locator("input[type=file]").first().setInputFiles(path.join(__dirname, "../build/icon.png"));
+    await page.locator("input[type=file]").first().setInputFiles(path.join(__dirname, "../assets/icon.png"));
     await notice("Photo of the ID (front): photo added");
     await btn("Take photo with the camera").nth(1).click();
     await page.getByRole("dialog", { name: "Selfie" }).waitFor();

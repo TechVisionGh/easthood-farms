@@ -103,7 +103,7 @@ function start() {
   function notify(text) {
     if (win?.isVisible() && win.isFocused() && !locked) { shell.beep(); send("notice", text); return; }
     if (!Notification.isSupported()) return;
-    const n = new Notification({ title: "Easthood Farms", body: text, icon: path.join(ROOT, "build/icon.png") });
+    const n = new Notification({ title: "Easthood Farms", body: text, icon: path.join(ROOT, "assets/icon.png") });
     n.on("click", show);
     n.show();
   }
@@ -126,7 +126,7 @@ function start() {
   function refreshTray() {
     if (!store.token) { tray?.destroy(); tray = null; return; }
     if (!tray) {
-      tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "build/icon.png")).resize({ width: 32, height: 32 }));
+      tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "assets/icon.png")).resize({ width: 32, height: 32 }));
       tray.on("click", show);
     }
     tray.setToolTip(tracker.active ? "Easthood Farms: location is shared while you are clocked in" : "Easthood Farms");
@@ -165,7 +165,7 @@ function start() {
   function createWindow() {
     win = new BrowserWindow({
       width: 1180, height: 800, minWidth: 420, minHeight: 500, show: false, title: "Easthood Farms",
-      backgroundColor: "#FFF9EE", icon: path.join(ROOT, "build/icon.png"),
+      backgroundColor: "#FFF9EE", icon: path.join(ROOT, "assets/icon.png"),
       webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     win.once("ready-to-show", () => win.show());

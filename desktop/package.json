@@ -23,9 +23,9 @@
   "build": {
     "appId": "gh.easthoodfarms.desktop",
     "productName": "Easthood Farms",
-    "files": ["main/**", "renderer/**", "config.json", "build/icon.png"],
-    "directories": { "output": "dist" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "files": ["main/**", "renderer/**", "config.json", "assets/icon.png"],
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.ico" },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
