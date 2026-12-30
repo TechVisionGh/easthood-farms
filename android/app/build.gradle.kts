@@ -29,10 +29,12 @@ android {
         val f = rootProject.file("signing.properties")
         if (f.exists()) f.inputStream().use { load(it) }
         System.getenv("EF_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { file ->
+            // Trim so a trailing newline or space on the pasted secret does not read as a wrong password.
+            val pass = (System.getenv("EF_KEYSTORE_PASSWORD") ?: "").trim()
             setProperty("storeFile", file)
-            setProperty("storePassword", System.getenv("EF_KEYSTORE_PASSWORD") ?: "")
+            setProperty("storePassword", pass)
             setProperty("keyAlias", System.getenv("EF_KEY_ALIAS") ?: "easthoodfarms")
-            setProperty("keyPassword", System.getenv("EF_KEYSTORE_PASSWORD") ?: "")
+            setProperty("keyPassword", pass)
         }
     }
     signingConfigs {
