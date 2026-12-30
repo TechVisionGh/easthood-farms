@@ -18,6 +18,7 @@ async function ensureSchema() {
 // Tables added after the first release. Each is "create table if not exists", so this is safe to run
 // on every boot and on a brand-new database alike: it only fills in what the initial schema lacks.
 async function ensureNewTables() {
+  await runSqlFile(fs.readFileSync(new URL("./db/flock-insights.sql", import.meta.url), "utf8"));
   await runSqlFile(`CREATE TABLE IF NOT EXISTS environment_entries (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     flock_id INT NOT NULL,

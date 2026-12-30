@@ -471,3 +471,27 @@ fun JSONObject.toFlockRequest(): FlockRequest = FlockRequest(
     cause = optString("cause", ""), status = getString("status"), submittedBy = optString("submitted_by", ""),
     submittedAt = getString("submitted_at"), decisionNote = optString("decision_note", ""),
 )
+
+data class VaccineReminder(val flockId: Long, val flock: String, val name: String, val date: String, val status: String)
+data class OperationAlert(val flockId: Long, val flock: String, val count: Int)
+data class FarmAlerts(val vaccines: List<VaccineReminder>, val operations: List<OperationAlert>)
+private fun JSONObject.toVaccineReminder() = VaccineReminder(getLong("flock_id"), optString("flock"), optString("name"), getString("date"), getString("status"))
+fun JSONObject.toFarmAlerts() = FarmAlerts(list("vaccines").map { it.toVaccineReminder() }, list("operations").map { OperationAlert(it.getLong("flock_id"), it.getString("flock"), it.getInt("open_count")) })
+
+data class InsightWeek(val recordedDays: Int, val feedDays: Int, val matchedDays: Int, val eggs: String?, val crates: String?, val looseEggs: String?,
+    val laying: String?, val feedPerCrate: String?, val deaths: Int, val margin: String, val forecast: String?)
+private fun JSONObject.toInsightWeek() = InsightWeek(getInt("recorded_days"), getInt("feed_days"), getInt("matched_days"), str("eggs"),
+    str("crates"), str("loose_eggs"), str("laying_rate"), str("feed_kg_per_crate"), getInt("deaths"), getString("estimated_margin"), str("forecast_eggs"))
+data class InsightDay(val date: String,val eggs: String?,val feed: String?,val closing: Int,val deaths: Int)
+data class FarmOperation(val id: Long,val date: String,val kind: String,val reference: String,val note: String,val recorder: String,val open: Boolean,val resolution: String,val resolver: String)
+data class FlockInsights(val id: Long,val name: String,val active: Boolean,val end: String,val current: InsightWeek,val previous: InsightWeek,
+    val layingTarget: String?,val feedTarget: String?,val days: List<InsightDay>,val health: List<VaccineReminder>,val operations: List<FarmOperation>)
+fun JSONObject.toFlockInsights(): FlockInsights {
+    val flock = getJSONObject("flock")
+    val targets = getJSONObject("targets")
+    return FlockInsights(flock.getLong("id"),flock.getString("name"),flock.getBoolean("active"),getString("end"),
+        getJSONObject("current").toInsightWeek(), getJSONObject("previous").toInsightWeek(),targets.str("laying_rate"),targets.str("feed_kg_per_crate"),
+        list("days").map { InsightDay(it.getString("date"),it.str("eggs"),it.str("feed_kg"),it.getInt("closing"),it.getInt("deaths")) },
+        list("health_alerts").map { it.toVaccineReminder() },
+        list("operations").map { FarmOperation(it.getLong("id"),it.getString("record_date"),it.getString("kind"),it.getString("reference"),it.getString("note"),it.getString("recorder"),it.getBoolean("open"),it.optString("resolution"),it.optString("resolver")) })
+}

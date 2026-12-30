@@ -674,3 +674,54 @@ test("30-egg crates: whole eggs, zero production, grade correction, exact estima
   const daily = (await api("GET", `flocks/daily?date=${recentDate(0)}`, {token:ceo.token})).body.flocks[0];
   assert.equal(daily.production_rate,"0");
 });
+
+test("flock insights: permissions, weekly metrics, traceability resolution and vaccine supersession", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER");
+  const flock = (await api("POST","flocks",{token:ceo.token,json:{name:"Insight house",birds:100,placed_date:recentDate(14)}})).body.id;
+  const other = (await api("POST","flocks",{token:ceo.token,json:{name:"Other house",birds:10,placed_date:recentDate(14)}})).body.id;
+  const route = "flocks/"+flock;
+  const operation = {record_date:recentDate(1),kind:"CLEANING",reference:"House 1",note:"Cleaned; follow-up required",needs_action:true};
+  assert.equal((await api("GET",route+"/insights",{token:cashier.token})).status,403);
+  assert.equal((await api("GET","flocks/alerts",{token:cashier.token})).status,403);
+  assert.equal((await api("POST",route+"/operations",{token:cashier.token,json:operation})).status,403);
+  assert.equal((await api("POST",route+"/operations",{token:manager.token,json:{...operation,record_date:"2026-02-30"}})).status,400);
+  assert.equal((await api("POST",route+"/operations",{token:manager.token,json:{...operation,needs_action:"false"}})).status,400);
+  const recorded=await api("POST",route+"/operations",{token:manager.token,json:operation});
+  assert.equal(recorded.status,201,JSON.stringify(recorded.body));
+  const entry=recorded.body.id;
+  assert.equal((await api("POST","flocks/"+other+"/operations/"+entry+"/resolve",{token:manager.token,json:{resolution:"Checked"}})).status,404);
+  assert.equal((await api("POST",route+"/targets",{token:manager.token,json:{laying_rate:90}})).status,403);
+  assert.equal((await api("POST",route+"/targets",{token:ceo.token,json:{laying_rate:101}})).status,400);
+  assert.equal((await api("POST",route+"/targets",{token:ceo.token,json:{laying_rate:85,feed_kg_per_crate:4}})).status,200);
+  for(let i=1;i<=7;i++){
+    assert.equal((await api("POST","flocks/record",{token:ceo.token,json:{date:recentDate(i),lines:[{flock_id:flock,eggs_large:90}]}})).status,201);
+    assert.equal((await api("POST",route+"/feed",{token:manager.token,json:{record_date:recentDate(i),kg:12,cost:10}})).status,201);
+  }
+  assert.equal((await api("POST",route+"/health",{token:manager.token,json:{kind:"VACCINE",name:"Newcastle",record_date:recentDate(5),next_due:"2026-02-30"}})).status,400);
+  assert.equal((await api("POST",route+"/health",{token:manager.token,json:{kind:"VACCINE",name:"Newcastle",record_date:recentDate(5),next_due:recentDate(0)}})).status,201);
+  let r=await api("GET",route+"/insights",{token:manager.token});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.current.eggs,630);
+  assert.equal(r.body.current.crates,21);
+  assert.equal(r.body.current.forecast_eggs,630);
+  assert.equal(r.body.current.laying_rate,90);
+  assert.equal(r.body.current.feed_kg_per_crate,4);
+  assert.equal(r.body.previous.eggs,null);
+  assert.equal(r.body.targets.laying_rate,85);
+  assert.equal(r.body.health_alerts[0].status,"DUE_TODAY");
+  assert.equal(r.body.operations[0].open,true);
+  let alerts=(await api("GET","flocks/alerts",{token:manager.token})).body;
+  assert.equal(alerts.operations[0].open_count,1);
+  assert.equal(alerts.vaccines.length,1);
+  assert.equal((await api("POST",route+"/health",{token:manager.token,json:{kind:"VACCINE",name:"newcastle",record_date:recentDate(0),next_due:recentDate(-10)}})).status,201);
+  assert.equal((await api("POST",route+"/operations/"+entry+"/resolve",{token:manager.token,json:{resolution:"Checked and completed"}})).status,200);
+  assert.equal((await api("POST",route+"/operations/"+entry+"/resolve",{token:manager.token,json:{resolution:"Repeat"}})).status,409);
+  alerts=(await api("GET","flocks/alerts",{token:ceo.token})).body;
+  assert.equal(alerts.operations.length,0);
+  assert.equal(alerts.vaccines.length,0);
+  r=await api("GET",route+"/insights",{token:ceo.token});
+  assert.equal(r.body.operations[0].resolution,"Checked and completed");
+  assert.equal(r.body.operations[0].open,false);
+});

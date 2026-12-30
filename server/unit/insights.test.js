@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { summarizeWeek } from "../lib/insight-metrics.js";
+const day = (eggs,feed=12) => ({eggs,sellable:eggs==null?null:Math.max(0,eggs-3),feed_kg:feed,closing:100,deaths:0,sold:0,cost_cents:1000});
+test("forecast requires all seven approved days, zero is recorded, and 30 eggs make a crate",()=>{
+  const rows=[day(90),day(90),day(90),day(90),day(90),day(90),day(0)];
+  const w=summarizeWeek(rows,4500,9000);
+  assert.equal(w.eggs,540);
+  assert.equal(w.crates,18);
+  assert.equal(w.loose_eggs,0);
+  assert.equal(w.forecast_eggs,540);
+  assert.equal(w.laying_rate,77.14);
+  assert.equal(w.feed_kg_per_crate,4.67);
+  assert.equal(w.estimated_margin,"713.00");
+  const incomplete=summarizeWeek([...rows.slice(0,6),day(null)],4500,9000);
+  assert.equal(incomplete.recorded_days,6); assert.equal(incomplete.forecast_eggs,null);
+  assert.equal(incomplete.matched_days,6);
+  assert.equal(summarizeWeek([day(null)],4500,9000).eggs,null);
+  assert.equal(summarizeWeek([day(0)],4500,9000).eggs,0);
+});

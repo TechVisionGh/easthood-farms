@@ -188,6 +188,24 @@ async function main() {
     await click("Save record");
     await notice("Health record saved");
     await click("Back to birds");
+    await click("Performance & biosecurity");
+    await page.getByRole("heading",{name:"Last seven completed days",exact:true}).waitFor();
+    await fill("Laying target (%)","85");
+    await fill("Feed target (kg per 30 eggs)","4");
+    await click("Save targets");
+    await notice("Performance targets saved");
+    await fill("Person, location or lot reference","House 1");
+    await fill("Activity details (include lot, quantity or cleaning method as relevant)","Cleaned and inspected");
+    await page.getByRole("checkbox",{name:"Follow-up action required"}).check();
+    await click("Save activity");
+    await notice("Farm activity recorded");
+    await click("Resolve Cleaning follow-up");
+    await fill("Resolution","Inspection completed");
+    await click("Resolve follow-up");
+    await notice("Follow-up resolved");
+    await see("Inspection completed");
+    await shot("13-flock-insights");
+    await menu("Birds: flocks and daily counts");
     // Weight & growth.
     await click("Weight & growth");
     await fill("Average weight (grams)", "1200");

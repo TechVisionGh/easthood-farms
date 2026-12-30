@@ -217,7 +217,9 @@ export async function recordHealth(q, user, flockId, b, ctx) {
   let nextDue = null;
   if (String(b.next_due ?? "").trim()) {
     nextDue = String(b.next_due).trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDue)) throw new BadRequest("The next-due date must look like 2026-10-22.");
+    const dueDate = new Date(nextDue + "T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDue) || !Number.isFinite(dueDate.getTime()) || isoDay(dueDate) !== nextDue)
+      throw new BadRequest("Enter a valid next-due calendar date.");
   }
   return await q.begin(async (t) => {
     const [row] = await t`insert into farm.health_events (flock_id, record_date, kind, name, cost, next_due, note, recorded_by)
@@ -230,14 +232,17 @@ export async function recordHealth(q, user, flockId, b, ctx) {
 export async function flockHealth(q, flockId) {
   const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
   if (!flock) throw new NotFound("That flock was not found.");
-  const rows = await q`select id, record_date, kind, name, cost, next_due, note from farm.health_events where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
+  const rows = await q`select h.id, h.record_date, h.kind, h.name, h.cost, h.next_due, h.note,
+      case when exists (select 1 from farm.health_events n where n.flock_id=h.flock_id and n.kind=h.kind
+        and lower(trim(n.name))=lower(trim(h.name)) and (n.record_date>h.record_date or (n.record_date=h.record_date and n.id>h.id))) then 0 else 1 end as latest
+      from farm.health_events h where h.flock_id = ${flockId} order by h.record_date desc, h.id desc limit 100`;
   const today = new Date().toISOString().slice(0, 10);
   return {
     flock: { id: flock.id, name: flock.name, breed: flock.breed },
     events: rows.map((r) => ({
       id: Number(r.id), record_date: isoDay(r.record_date), kind: r.kind, name: r.name,
       cost: fmt(parseCents(r.cost) ?? 0), next_due: r.next_due ? isoDay(r.next_due) : "",
-      due_soon: r.next_due ? isoDay(r.next_due) <= today : false, note: r.note,
+      due_soon: r.next_due && Number(r.latest) === 1 ? isoDay(r.next_due) <= today : false, note: r.note,
     })),
   };
 }

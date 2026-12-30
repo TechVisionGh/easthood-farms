@@ -60,6 +60,20 @@ fun StaffListScreen(vm: AppViewModel) {
             FarmMetric("Staff on shift", overview?.onShift?.toString() ?: missing, overview?.staffCount?.let { "Of $it staff" } ?: "Your team"),
             FarmMetric("KYC awaiting review", overview?.staffCount?.let { pendingKyc.toString() } ?: missing, "Staff verification"),
         ))
+        Section("Farm health and biosecurity alerts") {
+            val alerts = overview?.farmAlerts
+            if (alerts == null) Text(if (vm.busy) "Loading alerts" else "Alerts unavailable. Refresh to try again.")
+            else {
+                Text(alerts.vaccines.size.toString() + " vaccination reminders due within 7 days; " + alerts.operations.sumOf { it.count } + " open follow-ups.")
+                alerts.vaccines.take(20).forEach { alert ->
+                    BigButton(alert.flock + ": " + alert.name + ", " + alert.status.replace('_',' ').lowercase() + " (" + alert.date + ")", secondary = true) { vm.go(Screen.FlockInsightsScreen(alert.flockId)) }
+                }
+                alerts.operations.take(20).forEach { alert ->
+                    BigButton(alert.flock + ": " + alert.count + " open biosecurity follow-ups", secondary = true) { vm.go(Screen.FlockInsightsScreen(alert.flockId)) }
+                }
+                if (alerts.vaccines.size > 20 || alerts.operations.size > 20) Text("Open Birds to review remaining flocks.")
+            }
+        }
         BigButton("Refresh overview", secondary = true, enabled = !vm.busy) { vm.loadHome() }
         if (!isCeo) MyShiftSection(vm)
         Section("Farm operations") {

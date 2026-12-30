@@ -96,6 +96,7 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
             BigButton("Vaccines & health", secondary = true) { vm.go(Screen.FlockHealthScreen(f.id)) }
             BigButton("Weight & growth", secondary = true) { vm.go(Screen.FlockWeightScreen(f.id)) }
             BigButton("Profit", secondary = true) { vm.go(Screen.FlockProfitScreen(f.id)) }
+            BigButton("Performance & biosecurity", secondary = true) { vm.go(Screen.FlockInsightsScreen(f.id)) }
             if (isCeo) {
                 BigButton(if (f.active) "Close flock ${f.name}" else "Reopen flock ${f.name}", secondary = true, enabled = !vm.busy) {
                     vm.setFlockActive(f.id, !f.active)

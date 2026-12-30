@@ -34,6 +34,7 @@ import {
   approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
   recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "./lib/flocks.js";
+import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "./lib/insights.js";
 import { flockEnvironment, recordEnvironment } from "./lib/environment.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
@@ -710,6 +711,15 @@ export function createApp() {
   route("post", "/flocks/requests/:id/reject", CEO_PLUS, async (req, res) => {
     await rejectFlockRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req));
     res.json({ ok: true });
+  });
+  route("get", "/flocks/alerts", MANAGERS, async (_req,res) => res.json({ vaccines: await farmHealthAlerts(db()), operations: await farmOperationsAlerts(db()) }));
+  route("get", "/flocks/:id/insights", MANAGERS, async (req,res) => res.json(await flockInsights(db(),Number(req.params.id))));
+  route("post", "/flocks/:id/operations", MANAGERS, async (req,res) => res.status(201).json({ id: await recordOperation(db(),req.user,Number(req.params.id),req.body ?? {},ctxOf(req)) }));
+  route("post", "/flocks/:id/operations/:entry/resolve", MANAGERS, async (req,res) => {
+    await resolveOperation(db(),req.user,Number(req.params.id),Number(req.params.entry),req.body ?? {},ctxOf(req)); res.json({ok:true});
+  });
+  route("post", "/flocks/:id/targets", CEO_PLUS, async (req,res) => {
+    await saveTargets(db(),req.user,Number(req.params.id),req.body ?? {},ctxOf(req)); res.json({ok:true});
   });
   route("get", "/flocks/:id/feed", MANAGERS, async (req, res) => res.json(await flockFeed(db(), Number(req.params.id))));
   route("post", "/flocks/:id/feed", MANAGERS, async (req, res) =>

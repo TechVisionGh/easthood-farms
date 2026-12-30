@@ -5,7 +5,7 @@ const EMPTY = {
   me: null, overview: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
   expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
-  flockEnvironment: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
+  flockEnvironment: null, flockInsights: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
 };
 
 export const vm = {
@@ -239,8 +239,8 @@ export const loadHome = () => guarded(async () => {
   const user = vm.me?.user.id, role = vm.me?.user.role;
   const day = today();
   set({ overview: null, staff: [] });
-  const [staff, flocks, daily, requests, alerts] = await Promise.allSettled([
-    get("staff"), get("flocks"), get("flocks/daily", {date: day}), get("flocks/requests"), get("stock/alerts"),
+  const [staff, flocks, daily, requests, alerts, farmAlerts] = await Promise.allSettled([
+    get("staff"), get("flocks"), get("flocks/daily", {date: day}), get("flocks/requests"), get("stock/alerts"), get("flocks/alerts"),
   ]);
   if (request !== homeLoad || vm.me?.user.id !== user || vm.me?.user.role !== role) return;
   const val = (r, key) => r.status === "fulfilled" ? r.value[key] : null;
@@ -248,7 +248,7 @@ export const loadHome = () => guarded(async () => {
   set({
     staff: people ?? [],
     overview: { ...farmOverview({staff: people, flocks: val(flocks, "flocks"), daily: val(daily, "flocks"),
-      requests: val(requests, "requests"), alerts: val(alerts, "alerts")}), day, staffUnavailable: people == null },
+      requests: val(requests, "requests"), alerts: val(alerts, "alerts")}), day, staffUnavailable: people == null, vaccines: val(farmAlerts,"vaccines"), operations: val(farmAlerts,"operations") },
   });
 });
 export const loadStaff = () => guarded(async () => set({ staff: (await get("staff")).staff }));
@@ -471,6 +471,25 @@ export const recordEnvironment = (id, b) => guarded(async () => {
   set({ flockEnvironment: await get(`flocks/${id}/environment`) });
   say("Water and conditions recorded.");
 });
+export const loadFlockInsights = (id) => guarded(async () => {
+  set({ flockInsights: null });
+  const session = vm.me;
+  const data = await get(`flocks/${id}/insights`);
+  if (vm.me === session) set({ flockInsights: data });
+});
+const changeInsight = (id, path, body, message) => guarded(async () => {
+  const session = vm.me;
+  await post(`flocks/${id}/${path}`, body);
+  if (vm.me !== session) return;
+  say(message);
+  try {
+    const data = await get(`flocks/${id}/insights`);
+    if (vm.me === session) set({ flockInsights: data });
+  } catch { if (vm.me === session) say(message + " Refresh the page to see it."); }
+});
+export const recordOperation = (id, body) => changeInsight(id,"operations",body,"Farm activity recorded.");
+export const resolveOperation = (id, entry, resolution) => changeInsight(id,`operations/${entry}/resolve`,{resolution},"Follow-up resolved.");
+export const saveTargets = (id, body) => changeInsight(id,"targets",body,"Performance targets saved.");
 export const loadFlockHealth = (id) => guarded(async () => set({ flockHealth: await get(`flocks/${id}/health`) }));
 export const recordHealth = (id, b) => guarded(async () => {
   await post(`flocks/${id}/health`, b);

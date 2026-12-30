@@ -29,6 +29,7 @@ import {
   approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
   recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "../_shared/flocks.ts";
+import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "../_shared/insights.ts";
 import { flockEnvironment, recordEnvironment } from "../_shared/environment.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
 import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
@@ -751,6 +752,15 @@ route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, p
   const b = await body();
   await rejectFlockRequest(sql, user, Number(params[0]), String(b.note ?? ""), ctx);
   return json({ ok: true });
+});
+route("GET", "flocks/alerts", MANAGERS, async ({sql}) => json({ vaccines: await farmHealthAlerts(sql), operations: await farmOperationsAlerts(sql) }));
+route("GET", "flocks/:id/insights", MANAGERS, async ({sql,params}) => json(await flockInsights(sql,Number(params[0]))));
+route("POST", "flocks/:id/operations", MANAGERS, async ({sql,user,ctx,params,body}) => json({id:await recordOperation(sql,user,Number(params[0]),await body(),ctx)},201));
+route("POST", "flocks/:id/operations/:entry/resolve", MANAGERS, async ({sql,user,ctx,params,body}) => {
+  await resolveOperation(sql,user,Number(params[0]),Number(params[1]),await body(),ctx); return json({ok:true});
+});
+route("POST", "flocks/:id/targets", CEO_ONLY, async ({sql,user,ctx,params,body}) => {
+  await saveTargets(sql,user,Number(params[0]),await body(),ctx); return json({ok:true});
 });
 route("GET", "flocks/:id/feed", MANAGERS, async ({ sql, params }) => json(await flockFeed(sql, Number(params[0]))));
 route("POST", "flocks/:id/feed", MANAGERS, async ({ sql, user, ctx, params, body }) =>

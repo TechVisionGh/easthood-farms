@@ -68,6 +68,7 @@ sealed interface Screen {
     data object RecordFlocks : Screen
     data class FlockFeedScreen(val id: Long) : Screen
     data class FlockEnvironmentScreen(val id: Long) : Screen
+    data class FlockInsightsScreen(val id: Long) : Screen
     data class FlockHealthScreen(val id: Long) : Screen
     data class FlockWeightScreen(val id: Long) : Screen
     data class FlockProfitScreen(val id: Long) : Screen
@@ -77,7 +78,7 @@ sealed interface Screen {
 data class HomeOverview(
     val date: String, val birds: Long?, val activeFlocks: Int?, val eggs: String?,
     val recorded: Int?, val dailyFlocks: Int?, val pending: Int?, val alerts: Int?,
-    val onShift: Int?, val staffCount: Int?,
+    val onShift: Int?, val staffCount: Int?, val farmAlerts: gh.easthoodfarms.app.data.FarmAlerts?,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -150,6 +151,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var flockFeed by mutableStateOf<gh.easthoodfarms.app.data.FlockFeed?>(null)
         private set
     var flockEnvironment by mutableStateOf<gh.easthoodfarms.app.data.FlockEnvironment?>(null)
+        private set
+    var flockInsights by mutableStateOf<gh.easthoodfarms.app.data.FlockInsights?>(null)
         private set
     var flockHealth by mutableStateOf<gh.easthoodfarms.app.data.FlockHealth?>(null)
         private set
@@ -285,6 +288,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             me = null
             staff = emptyList()
             homeOverview = null
+            flockInsights = null
             resetTo(Screen.Login)
             message = "Your session ended. Please sign in again. ${app.tokens.takeReason().orEmpty()}".trim()
         }
@@ -407,6 +411,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             me = null
             staff = emptyList()
             homeOverview = null
+            flockInsights = null
             resetTo(Screen.Login)
             busy = false
         }
@@ -535,6 +540,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val requests = async { optionalHomeFeed { api.flockRequests() } }
             val alerts = async { optionalHomeFeed { api.stockAlerts() } }
             val team = async { optionalHomeFeed { api.staff() } }
+            val farmAlerts = async { optionalHomeFeed { api.farmAlerts() } }
             val active = flocks.await()?.filter { it.active }
             val rows = daily.await()
             val approved = rows?.filter { it.recorded }
@@ -547,10 +553,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val pending = requests.await()?.count { it.status == "PENDING" }
             val stockAlerts = alerts.await()?.size
             val people = team.await()
+            val farmWarnings = farmAlerts.await()
             if (app.tokens.token != token || me?.userId != session.userId || me?.role != session.role) return@coroutineScope
             staff = people.orEmpty()
             homeOverview = HomeOverview(date, active?.sumOf { it.birds.toLong() }, active?.size, eggs,
-                approved?.size, rows?.size, pending, stockAlerts, people?.count { it.onShift }, people?.size)
+                approved?.size, rows?.size, pending, stockAlerts, people?.count { it.onShift }, people?.size, farmWarnings)
         }
     }
 
@@ -866,6 +873,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "Water and conditions recorded."
         flockEnvironment = api.flockEnvironment(id)
     }
+    fun loadFlockInsights(id: Long) = guarded {
+        val token = app.tokens.token
+        flockInsights = null
+        val data = api.flockInsights(id)
+        if (token != null && app.tokens.token == token) flockInsights = data
+    }
+    private fun changeInsight(id: Long, done: String, onSaved: () -> Unit = {}, action: suspend () -> Unit) = guarded {
+        val token = app.tokens.token
+        action()
+        if (token != null && token == app.tokens.token) {
+            onSaved()
+            message = done
+            val data = api.flockInsights(id)
+            if (token == app.tokens.token) flockInsights = data
+        }
+    }
+    fun recordOperation(id: Long, body: JSONObject, onSaved: () -> Unit) =
+        changeInsight(id, "Farm activity recorded.", onSaved) { api.recordOperation(id, body) }
+    fun resolveOperation(id: Long, entry: Long, note: String, onSaved: () -> Unit) =
+        changeInsight(id, "Follow-up resolved.", onSaved) { api.resolveOperation(id, entry, note) }
+    fun saveTargets(id: Long, lay: String, feed: String) =
+        changeInsight(id, "Performance targets saved.") { api.saveTargets(id, lay, feed) }
     fun loadFlockHealth(id: Long) = guarded { flockHealth = api.flockHealth(id) }
     fun recordHealth(id: Long, kind: String, name: String, cost: String, date: String, nextDue: String, note: String) = guarded {
         api.recordHealth(id, kind, name.trim(), cost.trim(), date.trim(), nextDue.trim(), note.trim())

@@ -392,6 +392,11 @@ class Api(
     }
     suspend fun flockEnvironment(id: Long): FlockEnvironment = call("GET", "flocks/$id/environment").toFlockEnvironment()
     suspend fun recordEnvironment(id: Long, body: JSONObject) { call("POST", "flocks/$id/environment", body) }
+    suspend fun farmAlerts(): FarmAlerts = call("GET", "flocks/alerts").toFarmAlerts()
+    suspend fun flockInsights(id: Long): FlockInsights = call("GET", "flocks/$id/insights").toFlockInsights()
+    suspend fun recordOperation(id: Long, body: JSONObject) { call("POST", "flocks/$id/operations", body) }
+    suspend fun resolveOperation(id: Long, entry: Long, resolution: String) { call("POST", "flocks/$id/operations/$entry/resolve", JSONObject().put("resolution",resolution)) }
+    suspend fun saveTargets(id: Long, lay: String, feed: String) { call("POST", "flocks/$id/targets", JSONObject().put("laying_rate",lay).put("feed_kg_per_crate",feed)) }
     suspend fun flockHealth(id: Long): FlockHealth = call("GET", "flocks/$id/health").toFlockHealth()
     suspend fun recordHealth(id: Long, kind: String, name: String, cost: String, date: String, nextDue: String, note: String) {
         call("POST", "flocks/$id/health", JSONObject().put("kind", kind).put("name", name).put("cost", cost)

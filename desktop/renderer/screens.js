@@ -374,6 +374,13 @@ function StaffList() {
       {label:"Staff on shift",value:overview.onShift,detail:overview.staffCount == null ? "" : "Of " + overview.staffCount + " assigned staff"},
       {label:"KYC reviews",value:overview.kycPending,detail:"Awaiting review",tone:overview.kycPending > 0 ? "attention" : ""},
     ]} />` : html`<p>Loading the farm overview…</p>`}
+    ${overview && html`<${Section} title="Farm health and biosecurity alerts">
+      ${overview.vaccines == null || overview.operations == null ? html`<p>Alerts unavailable. Refresh to try again.</p>` : html`
+        <p>${overview.vaccines.length} vaccination reminders due within 7 days; ${overview.operations.reduce((n,r)=>n+r.open_count,0)} open follow-ups.</p>
+        ${overview.vaccines.slice(0,20).map(a=>html`<${Btn} secondary onClick=${()=>V.go("FlockInsights",{id:a.flock_id})}>${a.flock}: ${a.name}, ${a.status.replaceAll("_"," ").toLowerCase()} (${a.date})<//>`)}
+        ${overview.operations.slice(0,20).map(a=>html`<${Btn} secondary onClick=${()=>V.go("FlockInsights",{id:a.flock_id})}>${a.flock}: ${a.open_count} open biosecurity follow-ups<//>`)}
+        ${overview.vaccines.length>20||overview.operations.length>20 ? html`<p>Open Birds to review the remaining flocks.</p>`:null}`}
+    <//>`}
     <div class="dashboard-quick"><${Btn} onClick=${() => V.go("RecordFlocks")}>Record today's flock data<//>
       <${Btn} secondary onClick=${() => V.jump("Stock")}>Review stock alerts<//>
       <${Btn} secondary onClick=${() => V.jump("Reports")}>Open farm reports<//></div>
@@ -879,6 +886,7 @@ function Flocks() {
       <${Btn} secondary onClick=${() => V.go("FlockHealth", { id: f.id })}>Vaccines & health<//>
       <${Btn} secondary onClick=${() => V.go("FlockWeight", { id: f.id })}>Weight & growth<//>
       <${Btn} secondary onClick=${() => V.go("FlockProfit", { id: f.id })}>Profit<//>
+      <${Btn} secondary onClick=${() => V.go("FlockInsights", { id: f.id })}>Performance & biosecurity<//>
       ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
     ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("FlockPrices")}>Set egg & bird prices (for profit)<//><//>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
@@ -996,6 +1004,65 @@ function FlockFeed({ id }) {
     <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
 }
 
+const OP_TYPES = [["CLEANING","Cleaning"],["DISINFECTION","Disinfection"],["VISITOR","Visitor entry"],["PEST_CONTROL","Pest control"],["INSPECTION","Inspection"],["BATCH_SOURCE","Incoming batch / supplier"],["BATCH_DISPATCH","Outgoing batch / customer"]];
+const opName = k => OP_TYPES.find(x=>x[0]===k)?.[1] ?? k;
+const shown = (v,u="") => v == null ? "Not recorded" : v+u;
+function FlockInsights({ id }) {
+  useLoad(()=>V.loadFlockInsights(id),[id]);
+  const f=vm.flockInsights?.flock?.id===id?vm.flockInsights:null;
+  const [v,bind,,set]=useForm({kind:"CLEANING",record_date:today(),reference:"",note:"",needs_action:false,laying_rate:"",feed_kg_per_crate:""});
+  const [selected, select]=useState(null);
+  const [resolution, setResolution]=useState("");
+  useEffect(()=>{ if(f) set({laying_rate:String(f.targets.laying_rate??""),feed_kg_per_crate:String(f.targets.feed_kg_per_crate??"")}); },[f?.flock.id,f?.targets.laying_rate,f?.targets.feed_kg_per_crate]);
+  if(!f) return html`<${Page} title="Performance & biosecurity"><p>${free()?"Information unavailable.": "Loading…"}</p><${Btn} secondary onClick=${()=>V.loadFlockInsights(id)}>Retry<//><//>`;
+  const w=f.current, p=f.previous, t=f.targets;
+  const delta=w.laying_rate==null||t.laying_rate==null?null:Math.round((w.laying_rate-t.laying_rate)*100)/100;
+  const feedDelta=w.feed_kg_per_crate==null||t.feed_kg_per_crate==null?null:Math.round((w.feed_kg_per_crate-t.feed_kg_per_crate)*100)/100;
+  return html`<${Page} title=${"Performance & biosecurity: "+f.flock.name}>
+    <section class="dashboard-banner"><div><h2>Last seven completed days</h2><p>Through ${f.end} · ${w.recorded_days} of 7 days approved · ${w.feed_days} days with feed records</p></div></section>
+    <${MetricTiles} items=${[
+      {label:"Eggs",value:shown(w.eggs),detail:w.eggs==null?"":w.crates+" crates + "+w.loose_eggs+" loose eggs"},
+      {label:"Laying rate",value:shown(w.laying_rate,"%"),detail:"Previous week: "+shown(p.laying_rate,"%")},
+      {label:"Feed per crate",value:shown(w.feed_kg_per_crate," kg"),detail:w.matched_days+" days with both feed and egg records"},
+      {label:"Next 7 days forecast",value:shown(w.forecast_eggs),detail:w.forecast_eggs==null?"Requires 7 approved days and stable bird counts":"Eggs, assuming recent production continues"},
+      {label:"Deaths recorded",value:w.deaths,detail:"Previous week: "+p.deaths},
+      {label:"Estimated margin",value:"GHS "+w.estimated_margin,detail:"Previous: GHS "+p.estimated_margin}
+    ]}/>
+    <p class="hint">Margin values sellable eggs and birds at today's configured prices and subtracts recorded feed and health costs. Not actual sales or full profit. Incomplete records can distort comparisons. Laying rate uses closing birds on reported days.</p>
+    <${Grid}>
+      <${Section} title="Owner-defined targets">
+        <${KeyValue} rows=${[["Laying target",shown(t.laying_rate,"%")],["Actual minus target",shown(delta," percentage points")],["Feed target",shown(t.feed_kg_per_crate," kg/crate")],["Actual minus target",shown(feedDelta," kg/crate")]]}/>
+        ${vm.isCeo && f.flock.active && html`<p>Leave a target blank to remove it. Use your breed and age-specific farm plan.</p>
+          <${Field} label="Laying target (%)" mode="decimal" ...${bind("laying_rate")}/>
+          <${Field} label="Feed target (kg per 30 eggs)" mode="decimal" ...${bind("feed_kg_per_crate")}/>
+          <${Btn} enabled=${free()} onClick=${()=>V.saveTargets(id,{laying_rate:v.laying_rate,feed_kg_per_crate:v.feed_kg_per_crate})}>Save targets<//>`}
+      <//>
+      <${Section} title="Vaccination reminders">
+        ${f.health_alerts.length===0?html`<p>No reminders due within 7 days. A reminder requires a recorded next-due date.</p>`:f.health_alerts.map(a=>html`<p key=${a.id}>${a.name}: ${a.date} — ${a.status.replaceAll("_"," ").toLowerCase()}</p>`)}
+        <${Btn} secondary onClick=${()=>V.go("FlockHealth",{id})}>Open vaccines & health<//>
+      <//>
+    <//>
+    <${Section} title="Daily trend (14 completed days)">
+      <ul class="plain">${f.days.map(d=>html`<li key=${d.date}>${d.date}: ${shown(d.eggs," eggs")}; feed ${shown(d.feed_kg," kg")}; ${d.closing} closing birds; ${d.deaths} deaths</li>`)}</ul>
+    <//>
+    ${f.flock.active && html`<${Section} title="Record biosecurity or traceability">
+      <${Picker} label="Activity" options=${OP_TYPES.map(x=>x[1])} value=${opName(v.kind)} onChange=${label=>set({kind:OP_TYPES.find(x=>x[1]===label)?.[0]??"CLEANING"})}/>
+      <${Field} label="Date (year-month-day)" ...${bind("record_date")}/>
+      <${Field} label="Person, location or lot reference" ...${bind("reference")}/>
+      <${Field} label="Activity details (include lot, quantity or cleaning method as relevant)" ...${bind("note")}/>
+      <${Check} label="Follow-up action required" checked=${v.needs_action} onChange=${needs_action=>set({needs_action})}/>
+      <${Btn} enabled=${free()&&v.reference.trim()&&v.note.trim()&&isDate(v.record_date)} onClick=${async()=>{if(await V.recordOperation(id,{kind:v.kind,record_date:v.record_date,reference:v.reference,note:v.note,needs_action:v.needs_action}))set({reference:"",note:"",needs_action:false});}}>Save activity<//>
+    <//>`}
+    <${Section} title="Activity history (latest 100; open follow-ups first)">
+      ${!f.operations.length&&html`<p>No activities recorded yet.</p>`}
+      ${f.operations.map(r=>html`<${Card} key=${r.id} title=${opName(r.kind)+" · "+r.record_date}>
+        <p>${r.reference}: ${r.note}</p><p class="hint">Recorded by ${r.recorder} · ${r.open?"Follow-up required":r.resolution?"Resolved":"Recorded"}</p>
+        ${r.resolution&&html`<p>Resolution by ${r.resolver}: ${r.resolution}</p>`}
+        ${r.open&&(selected===r.id?html`<${Field} label="Resolution" value=${resolution} onInput=${setResolution}/><${Btn} enabled=${free()&&resolution.trim()} onClick=${async()=>{if(await V.resolveOperation(id,r.id,resolution)){select(null);setResolution("");}}}>Resolve follow-up<//><${Btn} secondary onClick=${()=>select(null)}>Cancel<//>`:html`<${Btn} secondary onClick=${()=>{select(r.id);setResolution("");}}>Resolve ${opName(r.kind)} follow-up<//>`)}
+      <//>`)}
+    <//>
+  <//>`;
+}
 function FlockEnvironment({ id }) {
   useLoad(() => V.loadFlockEnvironment(id), [id]);
   const [v, bind, , set] = useForm({ water_l: "", temperature_c: "", humidity_pct: "", record_date: today(), note: "" });
@@ -1145,5 +1212,5 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
-  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
+  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockInsights, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };
