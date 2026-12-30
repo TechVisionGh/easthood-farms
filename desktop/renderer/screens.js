@@ -10,7 +10,7 @@ import {
 } from "./ui.js";
 const { vm } = V;
 const free = () => vm.busy === 0;
-const ROLES = [["CASHIER", "Cashier"], ["MANAGER", "Manager"], ["CEO", "CEO"]];
+const ROLES = [["CASHIER", "Cashier"], ["MANAGER", "Production Manager"], ["CEO", "General Manager"]];
 const form = (submit) => (e) => { e.preventDefault(); submit(); };
 
 // ------------------------------------------------------------------ sign in

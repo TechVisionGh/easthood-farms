@@ -62,10 +62,10 @@ async function main() {
     await heading("Eastward Farms");
     assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1");
     await shot("01-sign-in");
-    await signIn("CEO", "boss", "wrong-password");
+    await signIn("General Manager", "boss", "wrong-password");
     await notice("do not match");
     await spoken("do not match");
-    await signIn("CEO", "boss");
+    await signIn("General Manager", "boss");
     await heading("CEO home");
   });
 
@@ -146,7 +146,7 @@ async function main() {
   });
 
   await step("manager: shift, daily stock and birds, expense", async () => {
-    await signIn("Manager", "kwame");
+    await signIn("Production Manager", "kwame");
     await heading("Cashiers");
     await click("I agree, allow location sharing");
     await notice("Location sharing is on");
@@ -194,7 +194,7 @@ async function main() {
   });
 
   await step("CEO: approve, correct, reject and void", async () => {
-    await signIn("CEO", "boss");
+    await signIn("General Manager", "boss");
     await menu("Stock: approve and load");
     await see("Waiting for your approval (4)");
     await shot("04-ceo-stock");
@@ -253,7 +253,7 @@ async function main() {
   });
 
   await step("manager: review KYC, full ID number and photos", async () => {
-    await signIn("Manager", "kwame");
+    await signIn("Production Manager", "kwame");
     await see("1 KYC submission waiting for your review.");
     await click("Ama Mensah", false);
     await click("View ID photo");
@@ -360,7 +360,7 @@ async function main() {
 
   await step("CEO: every report, staff location, unmatched payment", async () => {
     await fetch(`${HOST}/test/unmatched`, { method: "POST" });
-    await signIn("CEO", "boss");
+    await signIn("General Manager", "boss");
     await menu("Download reports");
     for (const name of ["Sales, line by line", "Cashier summary: cash and Mobile Money", "Stock movements: received, sold, written off", "Stock on hand now",
       "Daily stock sheet: opening and closing by day", "Flock sheet: birds, deaths, eggs, laying rate", "Credit owed by customers", "Expenditure",
@@ -393,7 +393,7 @@ async function main() {
       await notice("Request received");
       await click("Back");
     };
-    const review = async (act) => { await signIn("CEO", "boss"); await menu("Password reset requests"); await act(); await signOut(); };
+    const review = async (act) => { await signIn("General Manager", "boss"); await menu("Password reset requests"); await act(); await signOut(); };
     await forgot();
     await review(async () => {
       await fill("New password for Ama Mensah (10 or more characters)", "third-long-pass");
@@ -418,7 +418,7 @@ async function main() {
   });
 
   await step("signing in elsewhere ends this session and says why", async () => {
-    await signIn("CEO", "boss");
+    await signIn("General Manager", "boss");
     await heading("CEO home");
     await fetch(`${HOST}/api/v1/auth/login/`, { method: "POST", body: JSON.stringify({ username: "boss", password: PASSWORD, role: "CEO" }) });
     await menu("Team and accounts");

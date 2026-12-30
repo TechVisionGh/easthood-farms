@@ -73,7 +73,7 @@ fun LoginScreen(vm: AppViewModel) {
 
 @Composable
 internal fun RoleOptions(selected: String, onSelect: (String) -> Unit) {
-    val options = listOf("CASHIER" to "Cashier", "MANAGER" to "Manager", "CEO" to "CEO")
+    val options = listOf("CASHIER" to "Cashier", "MANAGER" to "Production Manager", "CEO" to "General Manager")
     Column(Modifier.selectableGroup()) {
         options.forEach { (value, label) ->
             Row(
