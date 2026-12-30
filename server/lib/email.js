@@ -43,11 +43,14 @@ export async function sendEmail(q, to, subject, text) {
         text,
       });
     } catch (e) {
-      const msg = String(e && e.message || "");
-      if (/Invalid login|Username and Password not accepted|535/i.test(msg)) {
-        throw new ProviderError("Gmail rejected the address or app password. Check them under Email setup.");
+      // Surface Google's own words so the real reason is visible (bad password, 2-step/app-password
+      // needed, or the sign-in blocked from this server's IP), instead of a vague message.
+      const raw = String((e && (e.response || e.message)) || "").replace(/\s+/g, " ").trim().slice(0, 220);
+      const code = e && e.responseCode;
+      if (/Invalid login|Username and Password not accepted|Application-specific|BadCredentials|53[0-9]/i.test(raw) || code === 535 || code === 534) {
+        throw new ProviderError(`Gmail refused the sign-in. Google said: ${raw}`);
       }
-      throw new ProviderError("Could not reach Gmail to send the email. Try again shortly.");
+      throw new ProviderError(`Could not reach Gmail to send the email. ${raw}`.trim());
     }
     return;
   }
