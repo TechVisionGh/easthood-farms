@@ -113,3 +113,31 @@ t("daily water is authorized, validated, deduplicated and normalized per closing
   assert.equal(result.body.entries[1].ml_per_bird, "255");
   assert.equal(result.body.entries[1].humidity_pct, "75.00");
 });
+
+t("30-egg crates: whole eggs, zero production, grade correction and exact estimated value", async () => {
+  const { ceo, manager, flockId } = await setup();
+  const post = (line: Record<string, unknown>, date = day(1)) => api("POST", "flocks/record", {token:manager.token, json:{date, lines:[{flock_id:flockId,...line}]}});
+  assert.equal((await post({eggs_large:"1.5"})).status,400);
+  assert.equal((await post({eggs_large:"90", eggs:"2"})).status,400);
+  assert.equal((await post({eggs_large:"80", eggs_medium:"11", eggs_cracked:"10"})).status,201);
+  const id=(await api("GET","flocks/requests",{token:ceo.token})).body.requests[0].id;
+  assert.equal((await api("POST",`flocks/requests/${id}/approve`,{token:ceo.token,json:{eggs:"90"}})).status,400);
+  assert.equal((await api("POST",`flocks/requests/${id}/approve`,{token:ceo.token,json:{eggs_large:"81"}})).status,200);
+  await api("POST","settings/flock-prices",{token:ceo.token,json:{egg_crate_price:"45.50"}});
+  await api("POST",`flocks/${flockId}/feed`,{token:manager.token,json:{kg:"30",cost:"10",record_date:day(1)}});
+  const feed=(await api("GET",`flocks/${flockId}/feed`,{token:ceo.token})).body;
+  assert.equal(feed.eggs_count,"102.00");
+  assert.equal(feed.eggs_crates,"3.40");
+  assert.equal(feed.kg_per_crate,"8.82");
+  const profit=(await api("GET",`flocks/${flockId}/profit`,{token:ceo.token})).body;
+  assert.equal(profit.cracked_eggs,"10.00");
+  assert.equal(profit.sellable_eggs,"92.00");
+  assert.equal(profit.eggs_crates,"3.07");
+  assert.equal(profit.egg_revenue,"139.53");
+  assert.equal(profit.profit,"129.53");
+  assert.equal((await post({eggs_large:"0"},day(0))).status,201);
+  const zero=(await api("GET","flocks/requests",{token:ceo.token})).body.requests.find((r: any)=>r.status==="PENDING");
+  assert.equal((await api("POST",`flocks/requests/${zero.id}/approve`,{token:ceo.token,json:{}})).status,200);
+  const daily=(await api("GET",`flocks/daily?date=${day(0)}`,{token:ceo.token})).body.flocks[0];
+  assert.equal(daily.production_rate,"0");
+});

@@ -112,6 +112,11 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
     var sold by rememberSaveable(r.id) { mutableStateOf("") }
     var added by rememberSaveable(r.id) { mutableStateOf("") }
     var eggs by rememberSaveable(r.id) { mutableStateOf("") }
+    var large by rememberSaveable(r.id) { mutableStateOf("") }
+    var medium by rememberSaveable(r.id) { mutableStateOf("") }
+    var small by rememberSaveable(r.id) { mutableStateOf("") }
+    var cracked by rememberSaveable(r.id) { mutableStateOf("") }
+    val graded = listOf(r.eggsLarge, r.eggsMedium, r.eggsSmall, r.eggsCracked).any { (it.toDoubleOrNull() ?: 0.0) > 0.0 }
     var reason by rememberSaveable(r.id) { mutableStateOf("") }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,14 +128,22 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
                 Field("Culled you counted", culled, { culled = it }, KeyboardType.Number)
                 Field("Birds sold you confirm", sold, { sold = it }, KeyboardType.Number)
                 Field("Birds added you confirm", added, { added = it }, KeyboardType.Number)
-                Field("Eggs collected you confirm", eggs, { eggs = it }, KeyboardType.Decimal)
+                if (graded) {
+                    Text("Reported grades: large ${r.eggsLarge}, medium ${r.eggsMedium}, small ${r.eggsSmall}, cracked ${r.eggsCracked}. Correct individual eggs, not crates.")
+                    Field("Large eggs you confirm", large, { large = it }, KeyboardType.Number)
+                    Field("Medium eggs you confirm", medium, { medium = it }, KeyboardType.Number)
+                    Field("Small eggs you confirm", small, { small = it }, KeyboardType.Number)
+                    Field("Cracked eggs you confirm", cracked, { cracked = it }, KeyboardType.Number)
+                } else Field("Eggs collected you confirm", eggs, { eggs = it }, KeyboardType.Number)
                 BigButton("Approve record for ${r.flock}", enabled = !vm.busy) {
                     val b = JSONObject()
                     if (deaths.isNotBlank()) b.put("deaths", deaths.trim())
                     if (culled.isNotBlank()) b.put("culled", culled.trim())
                     if (sold.isNotBlank()) b.put("sold", sold.trim())
                     if (added.isNotBlank()) b.put("added", added.trim())
-                    if (eggs.isNotBlank()) b.put("eggs", eggs.trim())
+                    if (eggs.isNotBlank() && !graded) b.put("eggs", eggs.trim())
+                    if (graded) listOf("eggs_large" to large, "eggs_medium" to medium, "eggs_small" to small, "eggs_cracked" to cracked)
+                        .forEach { (key, value) -> if (value.isNotBlank()) b.put(key, value.trim()) }
                     vm.approveFlock(r.id, b)
                 }
                 Field("Reason, if you reject", reason, { reason = it })
@@ -166,7 +179,10 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     fun i(t: String?) = t?.trim()?.toIntOrNull() ?: 0
     fun e(t: String?) = t?.trim()?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
     fun eggsTyped(id: Long) = e(egLarge[id]) + e(egMedium[id]) + e(egSmall[id]) + e(egCracked[id])
-    val anything = vm.flockDay.any { i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || eggsTyped(it.id).signum() > 0 }
+    fun numericFields(id: Long) = listOf(deaths[id], culled[id], sold[id], added[id], egLarge[id], egMedium[id], egSmall[id], egCracked[id])
+    fun hasEntry(id: Long) = numericFields(id).any { !it.isNullOrBlank() }
+    val anything = vm.flockDay.any { hasEntry(it.id) }
+    val valid = vm.flockDay.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
 
     ScreenScaffold("Daily bird record", vm) {
         Text(
@@ -190,24 +206,26 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                     Field("${f.name} culled", culled[f.id].orEmpty(), { culled = culled + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} birds sold", sold[f.id].orEmpty(), { sold = sold + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} birds added", added[f.id].orEmpty(), { added = added + (f.id to it) }, KeyboardType.Number)
-                    Text("Eggs collected, by grade", fontWeight = FontWeight.Bold)
-                    Field("${f.name} large eggs", egLarge[f.id].orEmpty(), { egLarge = egLarge + (f.id to it) }, KeyboardType.Decimal)
-                    Field("${f.name} medium eggs", egMedium[f.id].orEmpty(), { egMedium = egMedium + (f.id to it) }, KeyboardType.Decimal)
-                    Field("${f.name} small eggs", egSmall[f.id].orEmpty(), { egSmall = egSmall + (f.id to it) }, KeyboardType.Decimal)
-                    Field("${f.name} cracked or broken eggs", egCracked[f.id].orEmpty(), { egCracked = egCracked + (f.id to it) }, KeyboardType.Decimal)
+                    Text("Eggs collected, by grade — enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if none were collected.", fontWeight = FontWeight.Bold)
+                    Field("${f.name} large eggs", egLarge[f.id].orEmpty(), { egLarge = egLarge + (f.id to it) }, KeyboardType.Number)
+                    Field("${f.name} medium eggs", egMedium[f.id].orEmpty(), { egMedium = egMedium + (f.id to it) }, KeyboardType.Number)
+                    Field("${f.name} small eggs", egSmall[f.id].orEmpty(), { egSmall = egSmall + (f.id to it) }, KeyboardType.Number)
+                    Field("${f.name} cracked or broken eggs", egCracked[f.id].orEmpty(), { egCracked = egCracked + (f.id to it) }, KeyboardType.Number)
                     val closing = f.closing + i(added[f.id]) - i(deaths[f.id]) - i(culled[f.id]) - i(sold[f.id])
-                    if (eggsTyped(f.id).signum() > 0) {
+                    if (valid && listOf(egLarge[f.id], egMedium[f.id], egSmall[f.id], egCracked[f.id]).any { !it.isNullOrBlank() }) {
                         val rate = if (closing > 0) eggsTyped(f.id).multiply(java.math.BigDecimal(100)).divide(java.math.BigDecimal(closing), 1, java.math.RoundingMode.HALF_UP) else null
-                        Text("Total eggs: ${eggsTyped(f.id).stripTrailingZeros().toPlainString()}" + (if (rate != null) ". Production rate: $rate percent." else ""))
+                        val n = eggsTyped(f.id).toBigInteger()
+                        val crate = java.math.BigInteger.valueOf(30)
+                        Text("Total eggs: $n; ${n.divide(crate)} full crates and ${n.remainder(crate)} loose eggs." + (if (rate != null) ". Production rate: $rate percent." else ""))
                     }
                     Text("Closing birds once approved: $closing")
                 }
             }
         }
         Field("Note (optional)", note, { note = it })
-        BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything) {
+        BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything && valid) {
             val lines = vm.flockDay.filter {
-                i(deaths[it.id]) + i(culled[it.id]) + i(sold[it.id]) + i(added[it.id]) > 0 || eggsTyped(it.id).signum() > 0
+                hasEntry(it.id)
             }.map {
                 JSONObject().put("flock_id", it.id).put("deaths", deaths[it.id].orEmpty()).put("cause", cause[it.id].orEmpty())
                     .put("culled", culled[it.id].orEmpty()).put("sold", sold[it.id].orEmpty()).put("added", added[it.id].orEmpty())
@@ -236,9 +254,10 @@ fun FlockFeedScreen(vm: AppViewModel, id: Long) {
             KeyValue("Total feed cost (GHS)", f.totalCost)
             KeyValue("Birds on hand", f.birds.toString())
             KeyValue("Feed per bird (kg)", f.kgPerBird.ifBlank { "—" })
+            KeyValue("Total eggs collected", f.eggsCount.ifBlank { "—" })
             KeyValue("Feed per crate of eggs (kg)", f.kgPerCrate.ifBlank { "not enough egg records yet" })
             KeyValue("Feed per kg of weight gain", f.kgPerKgGain.ifBlank { "needs weight records" })
-            Text("Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.")
+            Text("One crate contains 30 eggs. Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.")
         }
         Section("Record feed given") {
             Field("Feed given (kg)", kg, { kg = it }, KeyboardType.Decimal)
@@ -386,9 +405,11 @@ fun FlockProfitScreen(vm: AppViewModel, id: Long) {
 
     ScreenScaffold("Profit", vm) {
         if (f == null) { Text("Loading..."); return@ScreenScaffold }
-        Text("Money in from eggs produced and birds sold (at the prices you set), minus the feed and health costs recorded for ${f.flockName}.")
+        Text("Estimated production value for ${f.flockName}, not cash received. Sellable eggs valued at the price per 30 eggs, plus birds sold, less recorded feed and health costs. Cracked eggs are excluded.")
         Section("Money in") {
-            KeyValue("Eggs (${f.eggsCrates} crates x GHS ${f.eggPrice})", "GHS ${f.eggRevenue}")
+            KeyValue("Eggs collected", f.eggsCount.ifBlank { "—" })
+            KeyValue("Cracked eggs (not valued)", f.crackedEggs.ifBlank { "—" })
+            KeyValue("Sellable eggs (${f.sellableEggs}, about ${f.eggsCrates} crates at GHS ${f.eggPrice} per crate)", "GHS ${f.eggRevenue}")
             KeyValue("Birds sold (${f.birdsSold} x GHS ${f.birdPrice})", "GHS ${f.birdRevenue}")
             KeyValue("Total money in", "GHS ${f.revenue}")
         }
@@ -398,6 +419,7 @@ fun FlockProfitScreen(vm: AppViewModel, id: Long) {
             KeyValue("Total money out", "GHS ${f.costs}")
         }
         Text("Profit so far: GHS ${f.profit}", fontWeight = FontWeight.Bold)
+        if (f.ungradedRecords > 0) Text("Some older records have no complete grade breakdown. Check the original counts before relying on this estimate.")
         if (f.eggPrice == "0.00" && f.birdPrice == "0.00") {
             Text("Set the egg and bird prices on the Birds page so the money-in figures are filled in.")
         }
@@ -414,7 +436,7 @@ fun FlockPricesScreen(vm: AppViewModel) {
     ScreenScaffold("Egg & bird prices", vm) {
         if (p == null) { Text("Loading..."); return@ScreenScaffold }
         Section("Where things stand") {
-            Text("Egg crate price: GHS ${p.eggCratePrice}")
+            Text("Egg crate price (30 eggs): GHS ${p.eggCratePrice}")
             Text("Bird price: GHS ${p.birdPrice}")
         }
         Section("Change the prices") {

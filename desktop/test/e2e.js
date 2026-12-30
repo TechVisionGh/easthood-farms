@@ -169,6 +169,15 @@ async function main() {
     await notice("Feed recorded");
     await see("Feed per bird (kg)");
     await click("Back to birds");
+    // Water and house conditions: exercise the same API routes as Android.
+    await click("Water & house conditions");
+    await fill("Water consumed (litres)", "125");
+    await fill("Temperature (°C, optional)", "30");
+    await fill("Relative humidity (percent, optional)", "70");
+    await click("Save observation");
+    await notice("Water and conditions recorded");
+    await see("125.00 litres");
+    await click("Back to birds");
     // Vaccination & health.
     await click("Vaccines & health");
     await fill("Name (vaccine or medicine)", "Newcastle");
@@ -226,6 +235,7 @@ async function main() {
       await fill("House 1 medium eggs", "120");
       await fill("House 1 small eggs", "60");
       await fill("House 1 cracked or broken eggs", "30");
+      await see("13 full crates and 20 loose eggs");
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
       await click("Send to the CEO for approval");
       await notice("Flock record sent to the CEO");
@@ -267,6 +277,7 @@ async function main() {
     await card(`House 1, ${yesterday}`).getByRole("button", { name: /^Reject/ }).click();
     await see("Waiting for your approval (1)");
     await page.getByLabel("Deaths you counted").fill("5");
+    await page.getByLabel("Large eggs you confirm").fill("201");
     await click("Approve record for House 1");
     await see("Total live birds: 495");
     await menu("Expenditure");

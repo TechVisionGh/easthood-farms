@@ -31,6 +31,7 @@ import gh.easthoodfarms.app.location.TrackingService
 import gh.easthoodfarms.app.location.currentPosition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 sealed interface Screen {
     data object Login : Screen

@@ -378,9 +378,9 @@ test("one live flock record per flock per day", async () => {
 test("feed: a manager records feed and the feed-conversion ratio is worked out from birds and eggs", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
-  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 7", birds: "100", placed_date: "2026-01-01" } })).body.id;
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 7", birds: "1000", placed_date: "2026-01-01" } })).body.id;
   // Twenty crates of eggs on record, approved.
-  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "20" }] } });
+  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "600" }] } });
   const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests[0].id;
   await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
   // Manager records feed on two days: 120 + 30 = 150 kg.
@@ -390,7 +390,7 @@ test("feed: a manager records feed and the feed-conversion ratio is worked out f
   const feed = (await api("GET", `flocks/${flock}/feed`, { token: ceo.token })).body;
   assert.equal(feed.total_kg, "150.00");
   assert.equal(feed.eggs_crates, "20.00");
-  assert.equal(feed.kg_per_bird, "1.50"); // 150 kg / 100 birds
+  assert.equal(feed.kg_per_bird, "0.15"); // 150 kg / 1000 birds
   assert.equal(feed.kg_per_crate, "7.50"); // 150 kg / 20 crates
   assert.equal(feed.entries.length, 2);
   // Feed given must be a positive number.
@@ -416,7 +416,7 @@ test("eggs recorded by grade sum to the total and give the flock's production ra
 test("health, weight, per-flock profit, and switching a manager up to general manager", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
-  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 9", birds: "200", placed_date: "2026-01-01" } })).body.id;
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 9", birds: "400", placed_date: "2026-01-01" } })).body.id;
 
   // Vaccination & health: a vaccine with a cost and a next-due date.
   const h = await api("POST", `flocks/${flock}/health`, { token: manager.token, json: { kind: "vaccine", name: "Newcastle", cost: "150", record_date: recentDate(3), next_due: "2026-06-01" } });
@@ -435,7 +435,7 @@ test("health, weight, per-flock profit, and switching a manager up to general ma
 
   // Per-flock profit: prices, eggs and birds sold (approved), and a feed cost.
   await api("POST", "settings/flock-prices", { token: ceo.token, json: { egg_crate_price: "45", bird_price: "90" } });
-  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "10", sold: "5" }] } });
+  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "300", sold: "5" }] } });
   const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((r) => r.status === "PENDING").id;
   await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
   await api("POST", `flocks/${flock}/feed`, { token: manager.token, json: { kg: "100", cost: "200", record_date: recentDate(2) } });
@@ -643,4 +643,34 @@ test("daily water: access, input validation, duplicate prevention and per-bird h
   assert.equal(result.body.entries[0].temperature_c, "");
   assert.equal(result.body.entries[1].ml_per_bird, "255");
   assert.equal(result.body.entries[1].humidity_pct, "75.00");
+});
+
+test("30-egg crates: whole eggs, zero production, grade correction, exact estimated value", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "Crate house", birds: 120, placed_date: recentDate(4) } })).body.id;
+  const post = (line, date = recentDate(1)) => api("POST", "flocks/record", { token: manager.token, json: { date, lines: [{ flock_id: flock, ...line }] } });
+  assert.equal((await post({eggs_large: "1.5"})).status, 400);
+  assert.equal((await post({eggs_large: "90", eggs: "2"})).status, 400);
+  assert.equal((await post({eggs_large: "80", eggs_medium: "11", eggs_cracked: "10"})).status, 201);
+  const id = (await api("GET", "flocks/requests", {token: ceo.token})).body.requests[0].id;
+  assert.equal((await api("POST", `flocks/requests/${id}/approve`, {token: ceo.token, json: {eggs: "90"}})).status, 400);
+  assert.equal((await api("POST", `flocks/requests/${id}/approve`, {token: ceo.token, json: {eggs_large: "81"}})).status, 200);
+  await api("POST", "settings/flock-prices", {token: ceo.token, json: {egg_crate_price: "45.50"}});
+  await api("POST", `flocks/${flock}/feed`, {token: manager.token, json: {kg: "30", cost: "10", record_date: recentDate(1)}});
+  const feed = (await api("GET", `flocks/${flock}/feed`, {token: ceo.token})).body;
+  assert.equal(feed.eggs_count, "102.00");
+  assert.equal(feed.eggs_crates, "3.40");
+  assert.equal(feed.kg_per_crate, "8.82");
+  const profit = (await api("GET", `flocks/${flock}/profit`, {token: ceo.token})).body;
+  assert.equal(profit.cracked_eggs, "10.00");
+  assert.equal(profit.sellable_eggs, "92.00");
+  assert.equal(profit.eggs_crates, "3.07");
+  assert.equal(profit.egg_revenue, "139.53"); // 92 x 45.50 / 30, round only once.
+  assert.equal(profit.profit, "129.53");
+  assert.equal((await post({eggs_large:"0"}, recentDate(0))).status, 201);
+  const zero = (await api("GET", "flocks/requests", {token:ceo.token})).body.requests.find(r => r.status === "PENDING");
+  assert.equal((await api("POST", `flocks/requests/${zero.id}/approve`, {token:ceo.token, json:{}})).status, 200);
+  const daily = (await api("GET", `flocks/daily?date=${recentDate(0)}`, {token:ceo.token})).body.flocks[0];
+  assert.equal(daily.production_rate,"0");
 });

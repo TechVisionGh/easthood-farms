@@ -151,12 +151,12 @@ export async function buildReport(q, name, user, range) {
     out.push(line(["Total spent", fmt(spent)]));
     out.push(line(["BALANCE (received minus spent)", fmt(cash + momo - spent)]));
   } else if (name === "flocks") {
-    out.push(line(["Date", "Flock", "Opening birds", "Deaths", "Culled", "Sold", "Added", "Closing birds", "Eggs collected", "Laying rate %", "Mortality %"]));
+    out.push(line(["Date", "Flock", "Opening birds", "Deaths", "Culled", "Sold", "Added", "Closing birds", "Eggs collected", "Laying rate %", "Mortality %", "Egg crate equivalents (30 eggs)", "Large eggs", "Medium eggs", "Small eggs", "Cracked eggs"]));
     const days = [];
     for (let d = new Date(`${range.from}T00:00:00Z`); d <= new Date(`${range.to}T00:00:00Z`) && days.length < 62; d = new Date(d.getTime() + 86_400_000)) days.push(d.toISOString().slice(0, 10));
     for (const day of days) {
       for (const r of await flockDaily(q, day)) {
-        out.push(line([day, cell(r.name), String(r.opening), String(r.deaths), String(r.culled), String(r.sold), String(r.added), String(r.closing), r.eggs, r.laying_rate, r.mortality]));
+        out.push(line([day, cell(r.name), String(r.opening), String(r.deaths), String(r.culled), String(r.sold), String(r.added), String(r.closing), r.eggs, r.laying_rate, r.mortality, r.eggs_crates, r.eggs_large, r.eggs_medium, r.eggs_small, r.eggs_cracked]));
       }
     }
   } else if (name === "daily") {

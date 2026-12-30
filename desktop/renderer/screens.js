@@ -871,8 +871,9 @@ function Flocks() {
     <${Actions}><${Btn} secondary onClick=${V.loadFlocks}>Refresh<//><//><//>`;
 }
 function FlockRequest({ r }) {
-  const [v, bind] = useForm({ deaths: "", culled: "", sold: "", added: "", eggs: "" });
+  const [v, bind] = useForm({ deaths: "", culled: "", sold: "", added: "", eggs: "", eggs_large: "", eggs_medium: "", eggs_small: "", eggs_cracked: "" });
   const [reason, setReason] = useState("");
+  const graded = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"].some(k => amount(r[k]) > 0);
   const approve = () => V.approveFlock(r.id, Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()])));
   return html`<${Card} title=${`${r.flock}, ${r.record_date}`}>
     <p>${flockSummary(r)}. By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.cause ? ` Cause given: ${r.cause}.` : ""}</p>
@@ -880,7 +881,13 @@ function FlockRequest({ r }) {
       <p>Leave a box empty to accept what the manager sent. Type a number only to correct it.</p>
       <${Field} label="Deaths you counted" mode="numeric" ...${bind("deaths")} /><${Field} label="Culled you counted" mode="numeric" ...${bind("culled")} />
       <${Field} label="Birds sold you confirm" mode="numeric" ...${bind("sold")} /><${Field} label="Birds added you confirm" mode="numeric" ...${bind("added")} />
-      <${Field} label="Eggs collected you confirm" mode="decimal" ...${bind("eggs")} />
+      ${graded ? html`
+        <p>Reported grades: large ${r.eggs_large}, medium ${r.eggs_medium}, small ${r.eggs_small}, cracked ${r.eggs_cracked}. Correct individual egg counts, not crates.</p>
+        <${Field} label="Large eggs you confirm" mode="numeric" ...${bind("eggs_large")} />
+        <${Field} label="Medium eggs you confirm" mode="numeric" ...${bind("eggs_medium")} />
+        <${Field} label="Small eggs you confirm" mode="numeric" ...${bind("eggs_small")} />
+        <${Field} label="Cracked eggs you confirm" mode="numeric" ...${bind("eggs_cracked")} />
+      ` : html`<${Field} label="Eggs collected you confirm" mode="numeric" ...${bind("eggs")} />`}
       <${Btn} enabled=${free()} onClick=${approve}>Approve record for ${r.flock}<//>
       <${Field} label="Reason, if you reject" value=${reason} onInput=${setReason} />
       <${Btn} secondary enabled=${free() && reason.trim()} onClick=${() => V.rejectFlock(r.id, reason)}>Reject record for ${r.flock}<//>`}<//>`;
@@ -897,7 +904,10 @@ function RecordFlocks() {
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
   const eggsTyped = (id) => eggKeys.reduce((n, k) => n + amount(of(id, k)), 0);
   const projectedClosing = (f) => f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"));
-  const filled = vm.flockDay.filter((f) => ["deaths", "culled", "sold", "added"].some((k) => whole(of(f.id, k)) > 0) || eggsTyped(f.id) > 0);
+  const numericKeys = ["deaths", "culled", "sold", "added", ...eggKeys];
+  const nonblank = (id, k) => of(id, k).trim() !== "";
+  const valid = vm.flockDay.every(f => numericKeys.every(k => !nonblank(f.id, k) || /^\d+$/.test(of(f.id, k).trim())));
+  const filled = vm.flockDay.filter(f => numericKeys.some(k => nonblank(f.id, k)));
   return html`<${Page} title="Daily bird record">
     <p>${vm.isCeo ? "Your entries take effect straight away. Record each flock's birds and eggs separately below."
       : "Enter what happened on each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade; the count only changes after the CEO approves."}</p>
@@ -913,15 +923,15 @@ function RecordFlocks() {
       <${Field} label=${`${f.name} culled`} mode="numeric" ...${bind(f.id, "culled")} />
       <${Field} label=${`${f.name} birds sold`} mode="numeric" ...${bind(f.id, "sold")} />
       <${Field} label=${`${f.name} birds added`} mode="numeric" ...${bind(f.id, "added")} />
-      <p><strong>Eggs collected, by grade</strong></p>
-      <${Field} label=${`${f.name} large eggs`} mode="decimal" ...${bind(f.id, "eggs_large")} />
-      <${Field} label=${`${f.name} medium eggs`} mode="decimal" ...${bind(f.id, "eggs_medium")} />
-      <${Field} label=${`${f.name} small eggs`} mode="decimal" ...${bind(f.id, "eggs_small")} />
-      <${Field} label=${`${f.name} cracked or broken eggs`} mode="decimal" ...${bind(f.id, "eggs_cracked")} />
-      ${eggsTyped(f.id) > 0 && html`<p>Total eggs: ${two(eggsTyped(f.id))}.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
+      <p><strong>Eggs collected, by grade</strong> — enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if no eggs were collected.</p>
+      <${Field} label=${`${f.name} large eggs`} mode="numeric" ...${bind(f.id, "eggs_large")} />
+      <${Field} label=${`${f.name} medium eggs`} mode="numeric" ...${bind(f.id, "eggs_medium")} />
+      <${Field} label=${`${f.name} small eggs`} mode="numeric" ...${bind(f.id, "eggs_small")} />
+      <${Field} label=${`${f.name} cracked or broken eggs`} mode="numeric" ...${bind(f.id, "eggs_cracked")} />
+      ${eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Total eggs: ${eggsTyped(f.id)}; ${Math.floor(eggsTyped(f.id) / 30)} full crates and ${eggsTyped(f.id) % 30} loose eggs.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
       <p>Closing birds once approved: ${f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))}</p><//>`)}<//>
     <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
-    <${Actions}><${Btn} enabled=${free() && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
+    <${Actions}><${Btn} enabled=${free() && valid && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
       flock_id: f.id, ...Object.fromEntries(["deaths", "cause", "culled", "sold", "added", ...eggKeys].map((k) => [k, of(f.id, k).trim()])),
     })))}>${vm.isCeo ? "Save bird record" : "Send to the CEO for approval"}<//><//><//>`;
 }
@@ -942,10 +952,11 @@ function FlockFeed({ id }) {
           ["Total feed cost (GHS)", f.total_cost],
           ["Birds on hand", String(f.birds)],
           ["Feed per bird (kg)", f.kg_per_bird || "—"],
+          ["Total eggs collected", f.eggs_count ?? "—"],
           ["Feed per crate of eggs (kg)", f.kg_per_crate || "not enough egg records yet"],
           ["Feed per kg of weight gain", f.kg_per_kg_gain || "needs weight records"],
         ]} />
-        <p>Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.</p><//>
+        <p>One crate contains 30 eggs. Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.</p><//>
       <${Section} title="Record feed given">
         <${Field} label="Feed given (kg)" mode="decimal" ...${bind("kg")} />
         <${Field} label="Cost (GHS, optional)" mode="decimal" ...${bind("cost")} />
@@ -1042,11 +1053,13 @@ function FlockProfit({ id }) {
   const f = vm.flockProfit?.flock?.id === id ? vm.flockProfit : null;
   if (!f) return html`<${Page} title="Profit"><p>Loading...</p><//>`;
   return html`<${Page} title=${`Profit: ${f.flock.name}`}>
-    <p>Money in from eggs produced and birds sold (at the prices you set), minus the feed and health costs recorded for this flock.</p>
+    <p>Estimated production value, not cash received: sellable eggs valued at the price per 30 eggs, plus birds sold, less recorded feed and health costs. Cracked eggs are excluded.</p>
     <${Grid}>
       <${Section} title="Money in">
         <${KeyValue} rows=${[
-          [`Eggs (${f.eggs_crates} crates x GHS ${f.egg_price})`, `GHS ${f.egg_revenue}`],
+          ["Eggs collected", f.eggs_count ?? "—"],
+          ["Cracked eggs (not valued)", f.cracked_eggs ?? "—"],
+          [`Sellable eggs (${f.sellable_eggs ?? "—"}, about ${f.eggs_crates} crates at GHS ${f.egg_price} per crate)`, `GHS ${f.egg_revenue}`],
           [`Birds sold (${f.birds_sold} x GHS ${f.bird_price})`, `GHS ${f.bird_revenue}`],
           ["Total money in", `GHS ${f.revenue}`],
         ]} /><//>
@@ -1057,6 +1070,7 @@ function FlockProfit({ id }) {
           ["Total money out", `GHS ${f.costs}`],
         ]} /><//>
     <//>
+    ${f.ungraded_records > 0 && html`<p>Some older records have no complete grade breakdown. Check the original counts before relying on this estimate.</p>`}
     <p class="total">Profit so far: GHS ${f.profit}</p>
     ${amount(f.egg_price) === 0 && amount(f.bird_price) === 0 && html`<p>Set the egg and bird prices on the Birds page so the money-in figures are filled in.</p>`}
     <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
@@ -1069,7 +1083,7 @@ function FlockPrices() {
   if (!p) return html`<${Page} title="Egg & bird prices"><p>Loading...</p><//>`;
   return html`<${Page} title="Egg & bird prices"><${Grid}>
     <${Section} title="Where things stand">
-      <p>Egg crate price: GHS ${p.egg_crate_price}</p>
+      <p>Egg crate price (30 eggs): GHS ${p.egg_crate_price}</p>
       <p>Bird price: GHS ${p.bird_price}</p><//>
     <${Section} title="Change the prices">
       <p>These value the eggs produced and the birds sold when working out each flock's profit. Leave a box empty to keep what is saved.</p>

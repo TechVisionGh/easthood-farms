@@ -9,6 +9,10 @@ import { entryDate } from "./stock.ts";
 import { getFlockPrices } from "./settings.ts";
 
 const MAX_BIRDS = 5_000_000;
+const EGGS_PER_CRATE = 30;
+const MAX_EGG_CENTS = 99_999_900;
+const GRADE_KEYS = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
+
 
 function count(v: unknown, what: string): number {
   if (v === undefined || v === null || String(v).trim() === "") return 0;
@@ -25,8 +29,10 @@ function isoDay(v: unknown): string {
 
 function eggGrade(v: unknown): number {
   if (v === undefined || v === null || String(v).trim() === "") return 0;
-  const c = parseCents(v);
-  if (c === null || c < 0 || c > 99_999_999) throw new BadRequest("Eggs must be a number, like 12 or 12.5.");
+  const text = String(v).trim();
+  if (!/^\d{1,6}(?:\.0+)?$/.test(text)) throw new BadRequest("Enter whole individual eggs, for example 120. A crate contains 30 eggs.");
+  const c = parseCents(text);
+  if (c === null || c < 0 || c > MAX_EGG_CENTS) throw new BadRequest("Egg count is too large.");
   return c;
 }
 
@@ -109,13 +115,14 @@ export async function flockDaily(q: Sql, dateInput: unknown): Promise<Row[]> {
     const e = parseCents(eg?.n ?? "0") ?? 0;
     const alive = r.closing > 0 ? r.closing : 0;
     // Eggs per 100 live birds at the end of the day.
-    const rate = alive > 0 && e > 0 ? Math.round((e / 100 / alive) * 1000) / 10 : null;
+    const rate = alive > 0 && eg ? Math.round((e / 100 / alive) * 1000) / 10 : null;
     const base = r.opening + r.added;
     const mortality = base > 0 && r.deaths > 0 ? Math.round((r.deaths / base) * 1000) / 10 : 0;
     return {
       id: r.id, name: r.name, breed: r.breed, date,
       opening: r.opening, deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, closing: r.closing,
-      eggs: fmt(e),
+      eggs: fmt(e), eggs_per_crate: EGGS_PER_CRATE,
+      eggs_crates: (e / 100 / EGGS_PER_CRATE).toFixed(2),
       eggs_large: fmt(parseCents(eg?.lg ?? "0") ?? 0), eggs_medium: fmt(parseCents(eg?.md ?? "0") ?? 0),
       eggs_small: fmt(parseCents(eg?.sm ?? "0") ?? 0), eggs_cracked: fmt(parseCents(eg?.ck ?? "0") ?? 0),
       laying_rate: rate === null ? "" : String(rate), production_rate: rate === null ? "" : String(rate),
@@ -176,19 +183,20 @@ export async function flockFeed(q: Sql, flockId: number): Promise<Row> {
   if (!flock) throw new NotFound("That flock was not found.");
   const entries = await q`select id, record_date, kg, cost, note from farm.feed_entries where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
   const [tot] = await q`select coalesce(sum(kg), 0)::text as kg, coalesce(sum(cost), 0)::text as cost from farm.feed_entries where flock_id = ${flockId}`;
-  const [eg] = await q`select coalesce(sum(eggs), 0)::text as crates from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
+  const [eg] = await q`select coalesce(sum(eggs), 0)::text as egg_count from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
   const birds = await birdsOnHand(q, flockId);
   const kgCents = parseCents(tot.kg) ?? 0;
-  const crateCents = parseCents(eg.crates) ?? 0;
+  const eggCents = parseCents(eg.egg_count) ?? 0;
   const gainKg = await weightGainKg(q, flockId, birds);
   return {
     flock: { id: flock.id, name: flock.name, breed: flock.breed },
     birds,
     total_kg: fmt(kgCents),
     total_cost: fmt(parseCents(tot.cost) ?? 0),
-    eggs_crates: fmt(crateCents),
+    eggs_count: fmt(eggCents), eggs_per_crate: EGGS_PER_CRATE,
+    eggs_crates: twoDp(eggCents / 100 / EGGS_PER_CRATE),
     kg_per_bird: birds > 0 ? twoDp(kgCents / 100 / birds) : "",
-    kg_per_crate: crateCents > 0 ? twoDp(kgCents / crateCents) : "",
+    kg_per_crate: eggCents > 0 ? twoDp(kgCents * EGGS_PER_CRATE / eggCents) : "",
     kg_per_kg_gain: gainKg > 0 ? twoDp(kgCents / 100 / gainKg) : "",
     entries: entries.map((e) => ({ id: Number(e.id), record_date: isoDay(e.record_date), kg: fmt(parseCents(e.kg) ?? 0), cost: fmt(parseCents(e.cost) ?? 0), note: e.note })),
   } as unknown as Row;
@@ -283,13 +291,19 @@ export async function flockProfit(q: Sql, flockId: number): Promise<Row> {
   const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
   if (!flock) throw new NotFound("That flock was not found.");
   const { eggPrice, birdPrice } = await getFlockPrices(q);
-  const [eg] = await q`select coalesce(sum(eggs), 0)::text as crates from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
+  const [eg] = await q`select coalesce(sum(eggs), 0)::text as egg_count, coalesce(sum(least(eggs, eggs_cracked)), 0)::text as cracked,
+      count(case when eggs > 0 and eggs <> eggs_large + eggs_medium + eggs_small + eggs_cracked then 1 end) as ungraded
+    from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
   const [sold] = await q`select coalesce(-sum(delta), 0)::int as n from farm.flock_movements where flock_id = ${flockId} and reason = 'SOLD'`;
   const [fc] = await q`select coalesce(sum(cost), 0)::text as c from farm.feed_entries where flock_id = ${flockId}`;
   const [hc] = await q`select coalesce(sum(cost), 0)::text as c from farm.health_events where flock_id = ${flockId}`;
-  const crates = (parseCents(eg.crates) ?? 0) / 100;
+  const eggCents = parseCents(eg.egg_count) ?? 0;
+  const crackedCents = parseCents(eg.cracked) ?? 0;
+  const sellableCents = Math.max(0, eggCents - crackedCents);
   const birdsSold = Number(sold.n);
-  const eggRevenue = Math.round(crates * eggPrice);
+  // Calculate from the precise egg count, then round to pesewas once, not from rounded crates.
+  const denominator = BigInt(EGGS_PER_CRATE * 100);
+  const eggRevenue = Number((BigInt(sellableCents) * BigInt(eggPrice) + denominator / 2n) / denominator);
   const birdRevenue = birdsSold * birdPrice;
   const revenue = eggRevenue + birdRevenue;
   const feedCost = parseCents(fc.c) ?? 0;
@@ -298,7 +312,9 @@ export async function flockProfit(q: Sql, flockId: number): Promise<Row> {
   return {
     flock: { id: flock.id, name: flock.name, breed: flock.breed },
     egg_price: fmt(eggPrice), bird_price: fmt(birdPrice),
-    eggs_crates: fmt(parseCents(eg.crates) ?? 0), birds_sold: birdsSold,
+    eggs_count: fmt(eggCents), cracked_eggs: fmt(crackedCents), sellable_eggs: fmt(sellableCents),
+    eggs_per_crate: EGGS_PER_CRATE, eggs_crates: twoDp(sellableCents / 100 / EGGS_PER_CRATE),
+    ungraded_records: Number(eg.ungraded), birds_sold: birdsSold,
     egg_revenue: fmt(eggRevenue), bird_revenue: fmt(birdRevenue), revenue: fmt(revenue),
     feed_cost: fmt(feedCost), health_cost: fmt(healthCost), costs: fmt(costs),
     profit: fmt(revenue - costs),
@@ -341,11 +357,12 @@ export async function submitFlockRecord(q: Sql, user: { id: number; role: string
     const sold = count(raw?.sold, "Birds sold");
     const added = count(raw?.added, "Birds added");
     const gl = eggGrade(raw?.eggs_large), gm = eggGrade(raw?.eggs_medium), gs = eggGrade(raw?.eggs_small), gc = eggGrade(raw?.eggs_cracked);
-    const eggs = gl || gm || gs || gc
-      ? gl + gm + gs + gc
-      : (raw?.eggs === undefined || String(raw.eggs).trim() === "" ? 0 : parseCents(raw.eggs));
-    if (eggs === null || eggs < 0 || eggs > 99_999_999) throw new BadRequest("Eggs collected must be a number, like 1200.");
-    if (deaths + culled + sold + added === 0 && eggs === 0) continue;
+    const graded = GRADE_KEYS.some(k => raw?.[k] != null && String(raw[k]).trim() !== "");
+    const totalEntered = raw?.eggs != null && String(raw.eggs).trim() !== "";
+    const eggs = graded ? gl + gm + gs + gc : eggGrade(raw?.eggs);
+    if (graded && totalEntered && eggGrade(raw.eggs) !== eggs) throw new BadRequest("The egg total must match the sum of the grades.");
+    if (eggs > MAX_EGG_CENTS) throw new BadRequest("Egg count is too large.");
+    if (deaths + culled + sold + added === 0 && !graded && !totalEntered) continue;
     lines.push({ flockId, deaths, culled, sold, added, eggs, gl, gm, gs, gc, cause: String(raw?.cause ?? "").trim().slice(0, 80) });
   }
   if (lines.length === 0) throw new BadRequest("Enter at least one number.");
@@ -385,17 +402,19 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
     const pick = (k: string, what: string) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
     const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
     let gl = parseCents(r.eggs_large) ?? 0, gm = parseCents(r.eggs_medium) ?? 0, gs = parseCents(r.eggs_small) ?? 0, gc = parseCents(r.eggs_cracked) ?? 0;
+    const hadGrades = gl + gm + gs + gc > 0;
     let gradesTouched = false;
     for (const [k, setter] of [["eggs_large", (x: number) => (gl = x)], ["eggs_medium", (x: number) => (gm = x)], ["eggs_small", (x: number) => (gs = x)], ["eggs_cracked", (x: number) => (gc = x)]] as [string, (x: number) => void][]) {
       if (b[k] !== undefined && b[k] !== null && b[k] !== "") { setter(eggGrade(b[k])); gradesTouched = true; }
     }
     let eggs = parseCents(r.eggs) ?? 0;
     if (gradesTouched) eggs = gl + gm + gs + gc;
-    else if (b.eggs !== undefined && b.eggs !== null && b.eggs !== "") {
-      const e = parseCents(b.eggs);
-      if (e === null || e < 0) throw new BadRequest("Eggs collected must be a number.");
+    if (b.eggs !== undefined && b.eggs !== null && b.eggs !== "") {
+      const e = eggGrade(b.eggs);
+      if ((hadGrades || gradesTouched) && e !== gl + gm + gs + gc) throw new BadRequest("Correct individual grades rather than changing the total alone.");
       eggs = e;
     }
+    if (eggs > MAX_EGG_CENTS) throw new BadRequest("Egg count is too large.");
     const net = added - deaths - culled - sold;
     if ((await birdsOnHand(t, r.flock_id)) + net < 0) throw new RuleError("That would leave fewer than zero birds. Check the numbers.");
     const moves: [number, string][] = [[added, "ADDED"], [-deaths, "DEATH"], [-culled, "CULL"], [-sold, "SOLD"]];
@@ -409,7 +428,7 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
       eggs_large = ${fmt(gl)}, eggs_medium = ${fmt(gm)}, eggs_small = ${fmt(gs)}, eggs_cracked = ${fmt(gc)} where id = ${id}`;
     await audit(t, ceo.id, "flock.approved", {
       targetType: "FlockRequest", targetId: id,
-      detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added }, approved: { deaths, culled, sold, added } }, ctx,
+      detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: r.eggs }, approved: { deaths, culled, sold, added, eggs: fmt(eggs), large: fmt(gl), medium: fmt(gm), small: fmt(gs), cracked: fmt(gc) } }, ctx,
     });
   });
 }

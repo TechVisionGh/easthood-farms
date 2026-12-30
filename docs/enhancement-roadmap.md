@@ -47,7 +47,7 @@ Implemented in this increment: per-flock daily water, optional temperature and h
 Security changes: authorize APK uploads before accepting the multipart file; invalidate old sessions on role changes; serialize successful logins on the employee row and confirm the credentials and role have not changed; prevent staff self-reporting assignments; reject impossible calendar dates. New test coverage and CI for the Node/MariaDB backend.
 
 Remaining priorities (not implemented in this increment):
-- Clarify and reconcile the egg unit (the daily production screen uses individual eggs, whereas the feed/profit screens interpret the same field as crates). Historical data may use mixed conventions. Establish crate size, migration rules and sellable-egg treatment with the owner before altering financial records.
+- Owner confirmed 30 eggs per crate. Individual eggs are now the explicit production unit, with full crates and loose eggs shown at entry, precise crate-equivalent calculations in feed and estimated profit, and cracked eggs excluded from the estimated value. Existing quantities are preserved, with ungraded records flagged for review; reconcile old ungraded records and stock ledger separately before relying on historical estimates. Actual sales receipts are never recomputed.
 - Feed/medicine batch stock and expiry, daily water/feed trend alerts, vaccine schedules with vet-approved withdrawal dates, biosecurity visitor and cleaning logs.
 - Actual realized farm margins versus estimated production value, reconciliation of eggs and bird sales to stock, cash close-out, refunds with approval and payment idempotency.
 - Flock lifecycle transfers, house-level benchmarks by breed and age, inventory lot traceability, offline drafts with safe synchronization.
