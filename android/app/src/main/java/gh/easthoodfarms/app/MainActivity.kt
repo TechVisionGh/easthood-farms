@@ -39,6 +39,7 @@ import gh.easthoodfarms.app.ui.UnmatchedScreen
 import gh.easthoodfarms.app.ui.AddExpenseScreen
 import gh.easthoodfarms.app.ui.CreditDetailScreen
 import gh.easthoodfarms.app.ui.CreditListScreen
+import gh.easthoodfarms.app.ui.CreditSettingsScreen
 import gh.easthoodfarms.app.ui.ExpensesScreen
 import gh.easthoodfarms.app.ui.ProductsScreen
 import gh.easthoodfarms.app.ui.RecordStockScreen

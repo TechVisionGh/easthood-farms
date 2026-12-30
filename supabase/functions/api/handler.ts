@@ -18,7 +18,7 @@ import {
   approveReset, completeReset, denyReset, pendingResets, requestReset, resetRequestUsername, setPasswordForRequest,
 } from "../_shared/resets.ts";
 import {
-  emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveEmailSettings, savePayclaimSettings,
+  creditStatus, emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, savePayclaimSettings,
 } from "../_shared/settings.ts";
 import { webhookHandler } from "../_shared/webhook.ts";
 import {
@@ -568,6 +568,13 @@ route("POST", "settings/email", CEO_ONLY, async ({ sql, user, ctx, body }) => {
   return json(await emailStatus(sql));
 });
 
+route("GET", "settings/credit", CEO_ONLY, async ({ sql }) => json(await creditStatus(sql)));
+
+route("POST", "settings/credit", CEO_ONLY, async ({ sql, user, ctx, body }) => {
+  await saveCreditSettings(sql, user.id, await body(), ctx);
+  return json(await creditStatus(sql));
+});
+
 route("POST", "settings/email/test", CEO_ONLY, async ({ sql }) => {
   const { ceoEmail } = await getEmailSettings(sql);
   if (!ceoEmail) return json({ ok: false, message: "Save your email address first." });
@@ -725,6 +732,9 @@ const CREDIT_PEOPLE: Role[] = ["CASHIER", "MANAGER", "CEO"];
 
 route("GET", "credit", CREDIT_PEOPLE, async ({ req, sql, user }) =>
   json({ sales: await sales.creditSales(sql, user, new URL(req.url).searchParams.get("q") ?? "") }));
+
+route("GET", "credit/summary", CREDIT_PEOPLE, async ({ sql, user }) =>
+  json(await sales.creditSummary(sql, user)));
 
 route("GET", "credit/:id", CREDIT_PEOPLE, async ({ sql, user, params }) =>
   json(await sales.creditSale(sql, user, Number(params[0]))));
