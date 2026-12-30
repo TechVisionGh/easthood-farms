@@ -36,6 +36,7 @@ function Side() {
     <div class="who">
       ${vm.tracking && html`<p class="tracking">Your location is shared while you are clocked in.</p>`}
       <p>Signed in as ${vm.me.user.name}</p>
+      <p class="role-line">${vm.isCashier ? "Cashier" : vm.isCeo ? "General manager" : "Production manager"}</p>
       <${Btn} secondary enabled=${vm.busy === 0} onClick=${V.logout}>Sign out<//>
     </div></div>`;
 }

@@ -442,6 +442,7 @@ data class FlockDay(
     val id: Long, val name: String, val opening: Int, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
     val closing: Int, val eggs: String, val eggsLarge: String, val eggsMedium: String, val eggsSmall: String, val eggsCracked: String,
     val layingRate: String, val productionRate: String, val mortality: String, val waiting: Boolean,
+    val recorded: Boolean = false,
 )
 
 fun JSONObject.toFlockDay(): FlockDay = FlockDay(
@@ -452,6 +453,7 @@ fun JSONObject.toFlockDay(): FlockDay = FlockDay(
     eggsSmall = optString("eggs_small", "0.00"), eggsCracked = optString("eggs_cracked", "0.00"),
     layingRate = optString("laying_rate", ""), productionRate = optString("production_rate", ""), mortality = optString("mortality", "0"),
     waiting = optBoolean("waiting", false),
+    recorded = optBoolean("recorded", optString("production_rate", "").isNotBlank() || (optString("eggs").toDoubleOrNull() ?: 0.0) > 0.0),
 )
 
 data class FlockRequest(

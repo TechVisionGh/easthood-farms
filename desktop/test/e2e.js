@@ -67,6 +67,10 @@ async function main() {
     await spoken("do not match");
     await signIn("General Manager", "boss");
     await heading("CEO home");
+    await page.getByRole("heading", { name: "Farm overview", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Live birds", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Eggs recorded today", exact: true }).waitFor();
+    await shot("12-farm-overview");
   });
 
   await step("CEO: payments setup and email setup", async () => {

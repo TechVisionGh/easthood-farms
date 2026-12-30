@@ -1,8 +1,8 @@
 // The state of the app and every action, matching the Android app's AppViewModel.
-import { two, amount } from "./format.js";
+import { two, amount, today, farmOverview } from "./format.js";
 
 const EMPTY = {
-  me: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
+  me: null, overview: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
   expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
   flockEnvironment: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
@@ -28,6 +28,7 @@ export const clearMessage = () => set({ message: null });
 // ---------------------------------------------------------------- navigation
 
 let key = 0;
+let homeLoad = 0;
 export function go(name, args = {}) { set({ stack: [...vm.stack, { name, key: ++key, ...args }] }); }
 export function back() { if (vm.stack.length > 1) set({ stack: vm.stack.slice(0, -1) }); }
 function resetTo(...names) { set({ stack: names.map((name) => ({ name, key: ++key })) }); }
@@ -72,7 +73,7 @@ async function guarded(block) {
 
 export async function start() {
   ef.on((type, data) => {
-    if (type === "session-ended") { set({ ...EMPTY, locked: false }); resetTo("Login"); say(data); }
+    if (type === "session-ended") { homeLoad++; set({ ...EMPTY, locked: false }); resetTo("Login"); say(data); }
     if (type === "locked") set({ locked: true });
     if (type === "notice") say(data);
     if (type === "update") set({ update: data });
@@ -108,6 +109,7 @@ export const login = (username, password, role) => guarded(async () => {
 export const logout = () => guarded(async () => {
   const r = await ask(ef.logout());
   if (!r.signedOut) return say(r.message);
+  homeLoad++;
   set({ ...EMPTY, locked: false, boot: { ...vm.boot, ...(await ask(ef.boot())) }, message: null });
   resetTo("Login");
 });
@@ -232,6 +234,23 @@ export const print = () => guarded(() => ask(ef.print()));
 
 // ---------------------------------------------------------------- staff and KYC review
 
+export const loadHome = () => guarded(async () => {
+  const request = ++homeLoad;
+  const user = vm.me?.user.id, role = vm.me?.user.role;
+  const day = today();
+  set({ overview: null, staff: [] });
+  const [staff, flocks, daily, requests, alerts] = await Promise.allSettled([
+    get("staff"), get("flocks"), get("flocks/daily", {date: day}), get("flocks/requests"), get("stock/alerts"),
+  ]);
+  if (request !== homeLoad || vm.me?.user.id !== user || vm.me?.user.role !== role) return;
+  const val = (r, key) => r.status === "fulfilled" ? r.value[key] : null;
+  const people = val(staff, "staff");
+  set({
+    staff: people ?? [],
+    overview: { ...farmOverview({staff: people, flocks: val(flocks, "flocks"), daily: val(daily, "flocks"),
+      requests: val(requests, "requests"), alerts: val(alerts, "alerts")}), day, staffUnavailable: people == null },
+  });
+});
 export const loadStaff = () => guarded(async () => set({ staff: (await get("staff")).staff }));
 export const loadStaffDetail = (id) => guarded(async () => {
   set({ revealedId: null });

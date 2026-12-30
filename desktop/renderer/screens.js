@@ -6,7 +6,7 @@ import {
   requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
 } from "./format.js";
 import {
-  Actions, Btn, Card, Check, Dialog, Field, Grid, KeyValue, Logo, Page, Picker, Radios, Section, ShowToggle, useForm, useLoad,
+  Actions, Btn, Card, Check, Dialog, Field, Grid, KeyValue, Logo, MetricTiles, Page, Picker, Radios, Section, ShowToggle, useForm, useLoad,
 } from "./ui.js";
 const { vm } = V;
 const free = () => vm.busy === 0;
@@ -20,8 +20,10 @@ function Login() {
   const [v, bind, , set] = useForm({ username: b.lastUsername ?? "", password: "", role: b.lastRole ?? "CASHIER" });
   const ready = free() && v.username.trim() && v.password && b.configured;
   return html`<${Page} title="Eastward Farms" showBack=${false}>
-    <div class="narrow">
-      <div class="center"><${Logo} size="112" described /><p>Poultry farm sales and records</p></div>
+    <div class="login-layout">
+      <div class="login-brand"><${Logo} size="104" described /><p class="login-brand-title">Poultry farm management</p>
+        <p>Flocks, production, stock, payments and staff records in one workspace.</p></div>
+      <div class="login-form">
       ${!b.configured && html`<p class="error">This build has no server address yet. Rebuild the app with your backend address (see README).</p>`}
       <form onSubmit=${form(() => ready && V.login(v.username, v.password, v.role))}>
         <${Radios} legend="Sign in as" options=${ROLES} value=${v.role} onChange=${(role) => set({ role })} />
@@ -35,7 +37,7 @@ function Login() {
       <//>
       <p class="hint">You stay signed in on this computer until you choose Sign out. Each account works on one device at a time, so signing in here signs you out on your phone.</p>
       <p class="hint">App version ${b.version}</p>
-    </div><//>`;
+    </div></div><//>`;
 }
 
 function ForgotPassword() {
@@ -355,13 +357,31 @@ function Receipt({ id }) {
 // ------------------------------------------------------------------ CEO and manager home
 
 function StaffList() {
-  useLoad(V.loadStaff);
+  useLoad(V.loadHome);
+  const overview = vm.overview;
   const waiting = vm.staff.filter((s) => s.kyc_status === "PENDING").length;
   return html`<${Page} title=${vm.isCeo ? "CEO home" : "Cashiers"} showBack=${false}>
+    <section class="dashboard-banner" aria-label="Farm overview">
+      <div><h2>Farm overview</h2><p>${vm.me.user.name} · ${vm.isCeo ? "General management" : "Production management"}</p></div>
+      <p>${overview?.day ?? today()}</p>
+    </section>
+    ${overview ? html`<${MetricTiles} items=${[
+      {label:"Live birds",value:overview.birds,detail:overview.houses == null ? "" : overview.houses + " active flocks"},
+      {label:"Eggs recorded today",value:overview.eggs ?? (overview.dailyFlocks != null ? "Not recorded" : null),
+        detail:overview.recorded == null ? "" : overview.recorded + " of " + overview.dailyFlocks + " flocks reported" + (overview.eggs == null ? "" : " · " + Math.floor(overview.eggs / 30) + " crates + " + overview.eggs % 30 + " loose eggs")},
+      {label:vm.isCeo ? "Flock approvals" : "Your pending flock records",value:overview.pending,detail:"Awaiting approval",tone:overview.pending > 0 ? "attention" : ""},
+      {label:"Stock alerts",value:overview.stockAlerts,detail:"At or below stock threshold",tone:overview.stockAlerts > 0 ? "attention" : ""},
+      {label:"Staff on shift",value:overview.onShift,detail:overview.staffCount == null ? "" : "Of " + overview.staffCount + " assigned staff"},
+      {label:"KYC reviews",value:overview.kycPending,detail:"Awaiting review",tone:overview.kycPending > 0 ? "attention" : ""},
+    ]} />` : html`<p>Loading the farm overview…</p>`}
+    <div class="dashboard-quick"><${Btn} onClick=${() => V.go("RecordFlocks")}>Record today's flock data<//>
+      <${Btn} secondary onClick=${() => V.jump("Stock")}>Review stock alerts<//>
+      <${Btn} secondary onClick=${() => V.jump("Reports")}>Open farm reports<//></div>
     ${!vm.isCeo && html`<${Grid}><${MyShift} /><//>`}
     ${waiting > 0 && html`<p><strong>${waiting} KYC submission${waiting > 1 ? "s" : ""} waiting for your review.</strong></p>`}
     <h2>${vm.isCeo ? "Managers and cashiers" : "Your cashiers"}</h2>
-    ${vm.staff.length === 0 && free() && html`<p>${vm.isCeo ? "There are no managers or cashiers yet. Open Team and accounts to add them." : "No cashiers are assigned to you yet."}</p>`}
+    ${overview?.staffUnavailable && html`<p class="error">Staff records could not be loaded. Refresh to try again.</p>`}
+    ${vm.staff.length === 0 && free() && overview && !overview.staffUnavailable && html`<p>${vm.isCeo ? "There are no managers or cashiers yet. Open Team and accounts to add them." : "No cashiers are assigned to you yet."}</p>`}
     <ul class="rows">${vm.staff.map((r) => {
       const manager = r.role === "MANAGER";
       return html`<${Row} key=${r.id} title=${manager ? `Manager ${r.name}` : r.name} onClick=${() => V.go("StaffDetail", { id: r.id })}>
@@ -370,7 +390,7 @@ function StaffList() {
         ${!manager && html`<span>KYC: ${kycLabel(r.kyc_status)}. </span>`}
         <span>Last event: ${prettyTime(r.last_event_at)}.</span><//>`;
     })}</ul>
-    <${Actions}><${Btn} secondary onClick=${V.loadStaff}>Refresh<//><//>
+    <${Actions}><${Btn} secondary onClick=${V.loadHome}>Refresh<//><//>
     <${Grid}><${AppLockToggle} /><//><//>`;
 }
 
@@ -845,6 +865,11 @@ function Flocks() {
     <p>${vm.isCeo ? "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
       : "Record deaths, culled and sold birds and eggs collected each day. The CEO approves it before the bird count changes."}</p>
     <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily bird record" : "Daily bird record: send to the CEO"}<//><//>
+    <${MetricTiles} items=${[
+      {label:"Bird population",value:vm.flocks.length || free() ? live.reduce((n,f) => n + Number(f.birds), 0) : "Loading", detail:"Total live birds: " + live.reduce((n,f) => n + Number(f.birds), 0)},
+      {label:"Active flocks",value:live.length},
+      {label:vm.isCeo ? "Pending approvals" : "Records waiting",value:waiting.length,tone:waiting.length > 0 ? "attention" : ""},
+    ]} />
     <h2>Birds on the farm now</h2>
     ${vm.flocks.length === 0 && free() && html`<p>${vm.isCeo ? "No flocks yet. Add one below." : "No flocks yet. The CEO adds them."}</p>`}
     <${Grid}>${vm.flocks.map((f) => html`<${Card} key=${f.id} title=${`${f.name}: ${f.birds} birds${f.active ? "" : ". Closed."}`}>
@@ -856,7 +881,6 @@ function Flocks() {
       <${Btn} secondary onClick=${() => V.go("FlockProfit", { id: f.id })}>Profit<//>
       ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
     ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("FlockPrices")}>Set egg & bird prices (for profit)<//><//>`}
-    ${live.length > 0 && html`<p class="total">Total live birds: ${live.reduce((n, f) => n + f.birds, 0)}</p>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
       <${Field} label="Name, for example House 1" ...${bind("name")} /><${Field} label="Breed (optional)" ...${bind("breed")} />
       <${Field} label="Number of birds placed" mode="numeric" ...${bind("birds")} /><${Field} label="Date placed (year-month-day)" ...${bind("placed")} />

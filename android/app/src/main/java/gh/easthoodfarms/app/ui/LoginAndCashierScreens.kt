@@ -45,8 +45,9 @@ fun LoginScreen(vm: AppViewModel) {
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
         ) {
             EfLogo(112.dp, described = true)
-            Text("Poultry farm sales and records", style = MaterialTheme.typography.titleSmall)
+            Text("Poultry farm management", style = MaterialTheme.typography.titleLarge)
         }
+        FarmBanner("Welcome to Eastward Farms", "Manage your farm, production and sales in one place.")
         if (!vm.isConfigured) {
             Text(
                 "This build has no server address yet. Rebuild the app with your backend address (see README).",

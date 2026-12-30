@@ -1,5 +1,12 @@
 package gh.easthoodfarms.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -44,19 +51,28 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val Navy = Color(0xFF17324D)
+private val Forest = Color(0xFF204735)
 
 @Composable
 fun EfTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = lightColorScheme(
-            primary = Navy,
+            primary = Forest,
             onPrimary = Color.White,
+            primaryContainer = Color(0xFFDDECE0),
+            onPrimaryContainer = Color(0xFF153829),
             secondary = Color(0xFF7A4A08),
-            background = Color(0xFFFFF9EE),
+            background = Color(0xFFF5F6F0),
+            onBackground = Color(0xFF192D23),
             surface = Color.White,
+            onSurface = Color(0xFF192D23),
+            surfaceVariant = Color(0xFFE7EEE6),
+            onSurfaceVariant = Color(0xFF42594B),
+            outline = Color(0xFF647B6C),
+            outlineVariant = Color(0xFFD3DED4),
             error = Color(0xFFA40000),
         ),
+        shapes = Shapes(small = RoundedCornerShape(9.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp)),
         content = content,
     )
 }
@@ -82,8 +98,10 @@ fun ScreenScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = {
                     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         EfLogo(30.dp)
@@ -108,7 +126,7 @@ fun ScreenScaffold(
             }
             vm.message?.let { text ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE6EDF5)),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFDDECE0)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(12.dp)) {
@@ -126,7 +144,11 @@ fun ScreenScaffold(
 
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
             content()
@@ -172,9 +194,53 @@ fun Field(
 
 @Composable
 fun KeyValue(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(Modifier.fillMaxWidth()) { Text(label); Text(value, style = MaterialTheme.typography.bodyLarge) }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, modifier = Modifier.weight(1f))
+            Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+    }
+}
+
+data class FarmMetric(val label: String, val value: String, val detail: String)
+
+@Composable
+fun FarmBanner(title: String, detail: String) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Forest, contentColor = Color.White)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(detail, color = Color(0xFFE5F0E7))
+        }
+    }
+}
+
+@Composable
+private fun FarmMetricTile(metric: FarmMetric, modifier: Modifier) {
+    OutlinedCard(modifier = modifier, colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(metric.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            Text(metric.value, color = Forest, style = MaterialTheme.typography.headlineSmall)
+            Text(metric.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun FarmMetricGrid(metrics: List<FarmMetric>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 330.dp && LocalDensity.current.fontScale <= 1.3f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            metrics.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { FarmMetricTile(it, Modifier.weight(1f)) }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

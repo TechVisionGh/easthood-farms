@@ -108,3 +108,19 @@ test("alerts speak only when there is more work than last time", async () => {
   assert.equal((await checkWork(api("CASHIER", [], "APPROVED"), {})).text, null);
   assert.match((await checkWork(api("CASHIER", [], "APPROVED"), { kyc: "PENDING" })).text, /approved/);
 });
+
+test("farm overview distinguishes missing daily records, genuine zeros, and approved production", async () => {
+  const { farmOverview } = await import("../renderer/format.js");
+  const feeds = { flocks: [{ active: true, birds: 480 }, { active: true, birds: 25 }, { active: false, birds: 99 }],
+    daily: [{ recorded: true, eggs: "0.00" }, { recorded: false, eggs: "0.00" }],
+    requests: [{ status: "PENDING" }, { status: "APPROVED" }], alerts: [{}],
+    staff: [{ on_shift: true, kyc_status: "PENDING" }, { on_shift: false, kyc_status: "APPROVED" }] };
+  assert.deepEqual(farmOverview(feeds), { birds: 505, houses: 2, eggs: 0, recorded: 1, dailyFlocks: 2,
+    pending: 1, stockAlerts: 1, onShift: 1, staffCount: 2, kycPending: 1 });
+  assert.equal(farmOverview({ ...feeds, daily: [{ recorded: false, eggs: "0.00" }] }).eggs, null);
+  assert.equal(farmOverview({ ...feeds, daily: [{ recorded: true, eggs: "32.00" }] }).eggs, 32);
+  assert.equal(farmOverview({ ...feeds, daily: [] }).eggs, 0);
+  assert.equal(farmOverview({}).birds, null);
+  assert.equal(farmOverview({}).eggs, null);
+  assert.equal(farmOverview({}).stockAlerts, null);
+});

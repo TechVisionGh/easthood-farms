@@ -78,6 +78,14 @@ export function Picker({ label, options, value, onChange }) {
     </select></div>`;
 }
 
+/** Dashboard tiles keep labels and numbers together in reading order. */
+export function MetricTiles({ items }) {
+  return html`<div class="metric-grid">${items.map(({label, value, detail, tone}) => html`
+    <article class=${"metric" + (tone === "attention" ? " metric-attention" : "")} key=${label}>
+      <h3>${label}</h3><p class="metric-value">${value ?? "Unavailable"}</p>
+      ${detail && html`<p class="metric-detail">${detail}</p>`}
+    </article>`)}</div>`;
+}
 export const KeyValue = ({ rows }) =>
   html`<dl>${rows.map(([k, v]) => html`<div key=${k}><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
 

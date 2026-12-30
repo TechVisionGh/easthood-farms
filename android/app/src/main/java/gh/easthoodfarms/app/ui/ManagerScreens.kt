@@ -43,27 +43,45 @@ private fun eventLabel(kind: String) = when (kind) {
 
 @Composable
 fun StaffListScreen(vm: AppViewModel) {
-    LaunchedEffect(Unit) { vm.loadStaff() }
+    LaunchedEffect(Unit) { vm.loadHome() }
     val pendingKyc = vm.staff.count { it.kycStatus == "PENDING" }
 
     val isCeo = vm.me?.isCeoLike == true
     ScreenScaffold(if (isCeo) "CEO home" else "Cashiers", vm, showBack = false) {
+        val overview = vm.homeOverview
+        val missing = if (vm.busy) "Loading" else "Unavailable"
+        FarmBanner("Farm overview", (vm.me?.name.orEmpty()) + " · " + if (isCeo) "General management" else "Production management")
+        FarmMetricGrid(listOf(
+            FarmMetric("Live birds", overview?.birds?.toString() ?: missing, overview?.activeFlocks?.let { "$it active flocks" } ?: "Approved birds"),
+            FarmMetric("Eggs today", overview?.eggs ?: if (overview?.recorded == 0) "Not recorded" else missing,
+                overview?.let { it.date + " · " + (it.recorded ?: "?") + "/" + (it.dailyFlocks ?: "?") + " flocks recorded" + (it.eggs?.toLongOrNull()?.let { n -> " · " + (n / 30) + " crates + " + (n % 30) + " loose eggs" } ?: "") } ?: "Approved records"),
+            FarmMetric("Flock approvals", overview?.pending?.toString() ?: missing, "Daily records waiting"),
+            FarmMetric("Stock alerts", overview?.alerts?.toString() ?: missing, "Low or out of stock"),
+            FarmMetric("Staff on shift", overview?.onShift?.toString() ?: missing, overview?.staffCount?.let { "Of $it staff" } ?: "Your team"),
+            FarmMetric("KYC awaiting review", overview?.staffCount?.let { pendingKyc.toString() } ?: missing, "Staff verification"),
+        ))
+        BigButton("Refresh overview", secondary = true, enabled = !vm.busy) { vm.loadHome() }
         if (!isCeo) MyShiftSection(vm)
-        Section("Manage") {
+        Section("Farm operations") {
             BigButton(if (isCeo) "Stock: approve and load" else "Stock: record and view") { vm.go(Screen.Stock) }
             BigButton(if (isCeo) "Birds: flocks and daily counts" else "Birds: daily count and deaths", secondary = true) { vm.go(Screen.Flocks) }
+            BigButton("Download reports", secondary = true) { vm.go(Screen.Reports) }
+        }
+        Section("Finance and sales") {
             BigButton("Expenditure", secondary = true) { vm.go(Screen.Expenses) }
             BigButton("Credit owed by customers", secondary = true) { vm.go(Screen.CreditList) }
-            BigButton("Download reports", secondary = true) { vm.go(Screen.Reports) }
             if (isCeo) BigButton("Products and prices", secondary = true) { vm.go(Screen.Products) }
             if (isCeo) BigButton("Payments setup (Pay and Claim)", secondary = true) { vm.go(Screen.PaymentsSetup) }
-            BigButton("Team and accounts", secondary = true) { vm.go(Screen.Team) }
             BigButton("Unmatched payments", secondary = true) { vm.go(Screen.Unmatched) }
+        }
+        Section("Team and account") {
+            BigButton("Team and accounts", secondary = true) { vm.go(Screen.Team) }
             if (isCeo) BigButton("Password reset requests", secondary = true) { vm.go(Screen.ResetRequests) }
             if (isCeo) BigButton("Email setup", secondary = true) { vm.go(Screen.EmailSetup) }
         }
         if (pendingKyc > 0) Text("$pendingKyc KYC submission${if (pendingKyc > 1) "s" else ""} waiting for your review.", fontWeight = FontWeight.Bold)
-        if (vm.staff.isEmpty() && !vm.busy) {
+        if (overview?.staffCount == null && !vm.busy) Text("Staff information is unavailable. Refresh the overview to try again.")
+        if (overview?.staffCount == 0 && !vm.busy) {
             Text(if (isCeo) "There are no managers or cashiers yet. Open Team and accounts to add them."
                  else "No cashiers are assigned to you yet.")
         }
@@ -83,7 +101,6 @@ fun StaffListScreen(vm: AppViewModel) {
                 }
             }
         }
-        BigButton("Refresh", secondary = true) { vm.loadStaff() }
         AppLockToggle(vm)
         BigButton("Sign out", secondary = true) { vm.logout() }
     }

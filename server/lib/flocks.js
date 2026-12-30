@@ -135,7 +135,7 @@ export async function flockDaily(q, dateInput) {
     return {
       id: r.id, name: r.name, breed: r.breed, date,
       opening, deaths, culled, sold, added, closing,
-      eggs: fmt(e), eggs_per_crate: EGGS_PER_CRATE,
+      recorded: !!eg, eggs: fmt(e), eggs_per_crate: EGGS_PER_CRATE,
       eggs_crates: (e / 100 / EGGS_PER_CRATE).toFixed(2),
       eggs_large: fmt(parseCents(eg?.lg ?? "0") ?? 0), eggs_medium: fmt(parseCents(eg?.md ?? "0") ?? 0),
       eggs_small: fmt(parseCents(eg?.sm ?? "0") ?? 0), eggs_cracked: fmt(parseCents(eg?.ck ?? "0") ?? 0),

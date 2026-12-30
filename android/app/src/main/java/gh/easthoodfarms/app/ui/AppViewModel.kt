@@ -29,6 +29,9 @@ import gh.easthoodfarms.app.data.StaffDetail
 import gh.easthoodfarms.app.data.StaffRow
 import gh.easthoodfarms.app.location.TrackingService
 import gh.easthoodfarms.app.location.currentPosition
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -71,6 +74,12 @@ sealed interface Screen {
     data object FlockPricesScreen : Screen
 }
 
+data class HomeOverview(
+    val date: String, val birds: Long?, val activeFlocks: Int?, val eggs: String?,
+    val recorded: Int?, val dailyFlocks: Int?, val pending: Int?, val alerts: Int?,
+    val onShift: Int?, val staffCount: Int?,
+)
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app get() = getApplication<EasthoodFarmsApp>()
     private val api get() = app.api
@@ -97,6 +106,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var sale by mutableStateOf<Sale?>(null)
         private set
     var staff by mutableStateOf<List<StaffRow>>(emptyList())
+        private set
+    var homeOverview by mutableStateOf<HomeOverview?>(null)
         private set
     var staffDetail by mutableStateOf<StaffDetail?>(null)
         private set
@@ -272,6 +283,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         app.onSessionEnded = {
             me = null
+            staff = emptyList()
+            homeOverview = null
             resetTo(Screen.Login)
             message = "Your session ended. Please sign in again. ${app.tokens.takeReason().orEmpty()}".trim()
         }
@@ -392,6 +405,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             gh.easthoodfarms.app.Alerts.cancel(app)
             lastPending = 0
             me = null
+            staff = emptyList()
+            homeOverview = null
             resetTo(Screen.Login)
             busy = false
         }
@@ -505,7 +520,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- manager
 
-    fun loadStaff() = guarded { staff = api.staff() }
+    private suspend fun <T> optionalHomeFeed(block: suspend () -> T): T? =
+        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    fun loadHome() = guarded {
+        val session = me ?: return@guarded
+        val token = app.tokens.token
+        val date = java.time.LocalDate.now().toString()
+        homeOverview = null
+        staff = emptyList()
+        coroutineScope {
+            val flocks = async { optionalHomeFeed { api.flocks() } }
+            val daily = async { optionalHomeFeed { api.flockDay(date) } }
+            val requests = async { optionalHomeFeed { api.flockRequests() } }
+            val alerts = async { optionalHomeFeed { api.stockAlerts() } }
+            val team = async { optionalHomeFeed { api.staff() } }
+            val active = flocks.await()?.filter { it.active }
+            val rows = daily.await()
+            val approved = rows?.filter { it.recorded }
+            val eggs = when {
+                approved.isNullOrEmpty() -> if (rows?.isEmpty() == true) "0" else null
+                else -> approved.fold(java.math.BigDecimal.ZERO) { total, row ->
+                    total + (row.eggs.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
+                }.stripTrailingZeros().toPlainString()
+            }
+            val pending = requests.await()?.count { it.status == "PENDING" }
+            val stockAlerts = alerts.await()?.size
+            val people = team.await()
+            if (app.tokens.token != token || me?.userId != session.userId || me?.role != session.role) return@coroutineScope
+            staff = people.orEmpty()
+            homeOverview = HomeOverview(date, active?.sumOf { it.birds.toLong() }, active?.size, eggs,
+                approved?.size, rows?.size, pending, stockAlerts, people?.count { it.onShift }, people?.size)
+        }
+    }
 
     fun loadStaffDetail(id: Long) = guarded {
         revealedId = null

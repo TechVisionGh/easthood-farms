@@ -74,3 +74,20 @@ export function receiptText(sale) {
   }
   return lines.join("\n");
 }
+
+/** Approved records only; unavailable feeds remain null rather than masquerading as zeros. */
+export function farmOverview({flocks, daily, requests, alerts, staff}) {
+  const active = flocks?.filter(f => f.active);
+  const recorded = daily?.filter(f => f.recorded ?? (f.production_rate !== "" && f.production_rate != null || Number(f.eggs) > 0));
+  return {
+    birds: active ? active.reduce((n, f) => n + Number(f.birds), 0) : null,
+    houses: active?.length ?? null,
+    eggs: recorded?.length ? recorded.reduce((n, f) => n + Number(f.eggs), 0) : daily?.length === 0 ? 0 : null,
+    recorded: recorded?.length ?? null, dailyFlocks: daily?.length ?? null,
+    pending: requests?.filter(f => f.status === "PENDING").length ?? null,
+    stockAlerts: alerts?.length ?? null,
+    onShift: staff?.filter(s => s.on_shift).length ?? null,
+    staffCount: staff?.length ?? null,
+    kycPending: staff?.filter(s => s.kyc_status === "PENDING").length ?? null,
+  };
+}
