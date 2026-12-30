@@ -136,18 +136,37 @@ function MyShift() {
 
 // ------------------------------------------------------------------ KYC form
 
+/** Decodes a picture to a drawable of known size, trying two ways so odd files still open. */
+async function decodePicture(source) {
+  try {
+    const bmp = await createImageBitmap(source, { imageOrientation: "from-image" });
+    return { draw: bmp, width: bmp.width, height: bmp.height };
+  } catch {
+    // Fall back to an <img> element, which reads some files createImageBitmap refuses.
+    const url = URL.createObjectURL(source);
+    try {
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error("decode")); img.src = url; });
+      if (!img.naturalWidth) throw new Error("decode");
+      return { draw: img, width: img.naturalWidth, height: img.naturalHeight };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
 /** Straightens the picture, shrinks it to at most 1600 pixels and makes a JPEG, like the phone app. */
 async function toJpeg(source) {
-  const bmp = await createImageBitmap(source, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const pic = await decodePicture(source);
+  const scale = Math.min(1, 1600 / Math.max(pic.width, pic.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
+  canvas.width = Math.max(1, Math.round(pic.width * scale));
+  canvas.height = Math.max(1, Math.round(pic.height * scale));
   const g = canvas.getContext("2d");
   g.fillStyle = "#fff";
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+  g.drawImage(pic.draw, 0, 0, canvas.width, canvas.height);
+  return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error("encode"))), "image/jpeg", 0.85));
 }
 
 function Camera({ title, onPhoto, onClose }) {
@@ -193,7 +212,7 @@ function PhotoPicker({ title, photo, onPhoto }) {
       const f = e.currentTarget.files[0];
       e.currentTarget.value = "";
       if (!f) return;
-      try { added(await toJpeg(f)); } catch { V.say("That file could not be read as a picture. Choose a JPEG or PNG."); }
+      try { added(await toJpeg(f)); } catch { V.say("That file could not be read as a picture. Use the camera button, or choose a clear JPEG or PNG (an iPhone HEIC photo won't open here)."); }
     }} />
     ${camera && html`<${Camera} title=${title} onPhoto=${added} onClose=${() => setCamera(false)} />`}<//>`;
 }

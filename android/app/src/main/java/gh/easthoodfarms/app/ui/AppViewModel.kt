@@ -421,8 +421,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitKyc(fields: Map<String, String>, idPhoto: Uri, selfie: Uri) = guarded {
         val ctx = app
-        val idFile = prepareJpeg(ctx, idPhoto, "id") ?: throw ApiException(0, "Could not read the ID photo.")
-        val selfieFile = prepareJpeg(ctx, selfie, "selfie") ?: throw ApiException(0, "Could not read the selfie.")
+        val idFile = prepareJpeg(ctx, idPhoto, "id")
+            ?: throw ApiException(0, "Could not read the ID photo. Take it again with the Take photo button, or pick a clear JPEG or PNG from the gallery.")
+        val selfieFile = prepareJpeg(ctx, selfie, "selfie")
+            ?: throw ApiException(0, "Could not read the selfie. Take it again with the Take photo button, or pick a clear JPEG or PNG from the gallery.")
         update(api.submitKyc(fields, idFile, selfieFile))
         idFile.delete(); selfieFile.delete()
         back()
