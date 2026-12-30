@@ -42,16 +42,14 @@
           ]
         }
       ],
-      "icon": "assets/icon.ico",
-      "publisherName": "Tech Vision GH Digital Solution"
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "artifactName": "Eastward-Farms-Setup-${version}.${ext}",
-      "deleteAppDataOnUninstall": false
+      "artifactName": "Eastward-Farms-Setup-${version}.${ext}"
     },
     "publish": [
       {
