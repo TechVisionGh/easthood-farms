@@ -18,7 +18,7 @@ import {
   approveReset, completeReset, denyReset, pendingResets, requestReset, resetRequestUsername, setPasswordForRequest,
 } from "../_shared/resets.ts";
 import {
-  creditStatus, emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, savePayclaimSettings,
+  creditStatus, emailStatus, flockPricesStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, saveFlockPrices, savePayclaimSettings,
 } from "../_shared/settings.ts";
 import { webhookHandler } from "../_shared/webhook.ts";
 import {
@@ -26,7 +26,8 @@ import {
   updateProduct,
 } from "../_shared/stock.ts";
 import {
-  approveFlockRequest, createFlock, flockDaily, flockFeed, listFlockRequests, listFlocks, recordFeed, rejectFlockRequest, submitFlockRecord, updateFlock,
+  approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
+  recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "../_shared/flocks.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
 import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
@@ -512,6 +513,36 @@ route("POST", "staff/:id/reset-password", MANAGERS, async ({ sql, user, ctx, par
   return json({ ok: true });
 });
 
+route("POST", "staff/:id/role", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
+  const id = Number(params[0]);
+  if (id === user.id) throw new BadRequest("You cannot change your own role.");
+  const [target] = await sql`select id, username, role from farm.employees where id = ${id}`;
+  if (!target) throw new NotFound("That person was not found.");
+  if (target.role === "DEVELOPER") throw new BadRequest("The owner's role cannot be changed here.");
+  const b = await body();
+  const role = String(b.role ?? "");
+  const allowed = ["CEO", "MANAGER", "CASHIER"];
+  if (!allowed.includes(role)) throw new BadRequest(`Role must be one of: ${allowed.join(", ")}.`);
+  if (role === target.role) throw new BadRequest("That person already has this role.");
+  if (target.role === "MANAGER" && role !== "MANAGER") {
+    const [c] = await sql`select count(*)::int as n from farm.employees where reports_to = ${id} and role = 'CASHIER' and is_active`;
+    if (c.n > 0) throw new RuleError("Move this manager's cashiers to another manager first, then change the role.");
+  }
+  let reportsTo: number | null = null;
+  if (role === "CASHIER") {
+    const requested = Number(b.reports_to);
+    reportsTo = Number.isInteger(requested) ? requested : -1;
+    const [mgr] = await sql`select id from farm.employees where id = ${reportsTo} and role = 'MANAGER' and is_active`;
+    if (!mgr) throw new BadRequest("Choose the production manager this cashier will report to.");
+  }
+  await sql.begin(async (tx) => {
+    const q = tx as unknown as Sql;
+    await q`update farm.employees set role = ${role}, reports_to = ${reportsTo} where id = ${id}`;
+    await audit(q, user.id, "staff.role_changed", { targetType: "FarmEmployee", targetId: id, detail: { from: target.role, to: role }, ctx });
+  });
+  return json({ ok: true, role });
+});
+
 route("POST", "staff/:id/active", MANAGERS, async ({ sql, user, ctx, params, body }) => {
   const target = await supervisedEmployee(sql, user, Number(params[0]));
   const b = await body();
@@ -573,6 +604,13 @@ route("GET", "settings/credit", CEO_ONLY, async ({ sql }) => json(await creditSt
 route("POST", "settings/credit", CEO_ONLY, async ({ sql, user, ctx, body }) => {
   await saveCreditSettings(sql, user.id, await body(), ctx);
   return json(await creditStatus(sql));
+});
+
+route("GET", "settings/flock-prices", MANAGERS, async ({ sql }) => json(await flockPricesStatus(sql)));
+
+route("POST", "settings/flock-prices", CEO_ONLY, async ({ sql, user, ctx, body }) => {
+  await saveFlockPrices(sql, user.id, await body(), ctx);
+  return json(await flockPricesStatus(sql));
 });
 
 route("POST", "settings/email/test", CEO_ONLY, async ({ sql }) => {
@@ -712,6 +750,13 @@ route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, p
 route("GET", "flocks/:id/feed", MANAGERS, async ({ sql, params }) => json(await flockFeed(sql, Number(params[0]))));
 route("POST", "flocks/:id/feed", MANAGERS, async ({ sql, user, ctx, params, body }) =>
   json({ id: await recordFeed(sql, user, Number(params[0]), await body(), ctx) }, 201));
+route("GET", "flocks/:id/health", MANAGERS, async ({ sql, params }) => json(await flockHealth(sql, Number(params[0]))));
+route("POST", "flocks/:id/health", MANAGERS, async ({ sql, user, ctx, params, body }) =>
+  json({ id: await recordHealth(sql, user, Number(params[0]), await body(), ctx) }, 201));
+route("GET", "flocks/:id/weight", MANAGERS, async ({ sql, params }) => json(await flockWeight(sql, Number(params[0]))));
+route("POST", "flocks/:id/weight", MANAGERS, async ({ sql, user, ctx, params, body }) =>
+  json({ id: await recordWeight(sql, user, Number(params[0]), await body(), ctx) }, 201));
+route("GET", "flocks/:id/profit", MANAGERS, async ({ sql, params }) => json(await flockProfit(sql, Number(params[0]))));
 route("POST", "flocks/:id", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
   await updateFlock(sql, user, Number(params[0]), await body(), ctx);
   return json({ ok: true });

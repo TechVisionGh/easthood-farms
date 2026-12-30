@@ -32,6 +32,41 @@ async function ensureNewTables() {
       CONSTRAINT feed_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
       CONSTRAINT feed_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
     ) ENGINE=InnoDB`);
+  // Feed cost, for per-flock profit (MariaDB supports ADD COLUMN IF NOT EXISTS).
+  await runSqlFile(`ALTER TABLE feed_entries ADD COLUMN IF NOT EXISTS cost DECIMAL(12, 2) NOT NULL DEFAULT 0`);
+  await runSqlFile(`
+    CREATE TABLE IF NOT EXISTS health_events (
+      id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+      flock_id     INT NOT NULL,
+      record_date  DATE NOT NULL,
+      kind         VARCHAR(16) NOT NULL,
+      name         VARCHAR(120) NOT NULL DEFAULT '',
+      cost         DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      next_due     DATE NULL,
+      note         VARCHAR(300) NOT NULL DEFAULT '',
+      recorded_by  INT NOT NULL,
+      created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      KEY health_events_flock (flock_id, record_date),
+      CONSTRAINT health_kind_check CHECK (kind IN ('VACCINE', 'TREATMENT', 'CHECK', 'OTHER')),
+      CONSTRAINT health_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
+      CONSTRAINT health_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB`);
+  await runSqlFile(`
+    CREATE TABLE IF NOT EXISTS weight_entries (
+      id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+      flock_id     INT NOT NULL,
+      record_date  DATE NOT NULL,
+      grams        INT NOT NULL,
+      sample       INT NOT NULL DEFAULT 1,
+      note         VARCHAR(200) NOT NULL DEFAULT '',
+      recorded_by  INT NOT NULL,
+      created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      KEY weight_entries_flock (flock_id, record_date),
+      CONSTRAINT weight_grams_check CHECK (grams > 0),
+      CONSTRAINT weight_sample_check CHECK (sample > 0),
+      CONSTRAINT weight_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
+      CONSTRAINT weight_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB`);
 }
 
 async function main() {

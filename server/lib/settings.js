@@ -6,6 +6,7 @@ import { cfg } from "./config.js";
 import { decryptText, encryptText } from "./crypto.js";
 import { db } from "../db/sql.js";
 import { BadRequest } from "./errors.js";
+import { fmt, parseCents } from "./money.js";
 
 export const SETTING_KEYS = {
   apiKey: "payclaim_api_key",
@@ -19,6 +20,8 @@ export const SETTING_KEYS = {
   gmailAppPassword: "gmail_app_password",
   creditLimit: "credit_limit",
   creditOverdueDays: "credit_overdue_days",
+  eggCratePrice: "egg_crate_price",
+  birdPrice: "bird_price",
 };
 
 const SECRET_KEYS = [SETTING_KEYS.apiKey, SETTING_KEYS.webhookSecret, SETTING_KEYS.brevoApiKey, SETTING_KEYS.gmailAppPassword];
@@ -219,6 +222,41 @@ export async function saveCreditSettings(q, actorId, input, ctx) {
   await q.begin(async (tx) => {
     for (const [k, v, isSecret] of changes) await upsert(tx, k, v, isSecret, actorId);
     await audit(tx, actorId, "settings.credit_updated", { targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx });
+  });
+  return changes.map((c) => c[0]);
+}
+
+// ---- flock prices: what an egg crate and a bird are valued at, for per-flock profit (in cents).
+export async function getFlockPrices(q = db()) {
+  const rows = await stored(q);
+  const egg = parseCents(rows.get(SETTING_KEYS.eggCratePrice)?.value) ?? 0;
+  const bird = parseCents(rows.get(SETTING_KEYS.birdPrice)?.value) ?? 0;
+  return { eggPrice: egg, birdPrice: bird };
+}
+
+export async function flockPricesStatus(q) {
+  const p = await getFlockPrices(q);
+  return { egg_crate_price: fmt(p.eggPrice), bird_price: fmt(p.birdPrice) };
+}
+
+export async function saveFlockPrices(q, actorId, input, ctx) {
+  const changes = [];
+  const egg = cleaned(String(input.egg_crate_price ?? ""));
+  if (egg !== "") {
+    const n = Number(egg);
+    if (!Number.isFinite(n) || n < 0) throw new BadRequest("Enter the egg crate price as a number in GHS, for example 45.50.");
+    changes.push([SETTING_KEYS.eggCratePrice, fmt(Math.round(n * 100)), false]);
+  }
+  const bird = cleaned(String(input.bird_price ?? ""));
+  if (bird !== "") {
+    const n = Number(bird);
+    if (!Number.isFinite(n) || n < 0) throw new BadRequest("Enter the bird price as a number in GHS, for example 90.");
+    changes.push([SETTING_KEYS.birdPrice, fmt(Math.round(n * 100)), false]);
+  }
+  if (changes.length === 0) throw new BadRequest("Nothing to save. Fill in at least one box.");
+  await q.begin(async (tx) => {
+    for (const [k, v, isSecret] of changes) await upsert(tx, k, v, isSecret, actorId);
+    await audit(tx, actorId, "settings.flock_prices_updated", { targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx });
   });
   return changes.map((c) => c[0]);
 }

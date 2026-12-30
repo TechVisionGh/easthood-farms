@@ -2,11 +2,16 @@ package gh.easthoodfarms.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +46,7 @@ fun FlocksScreen(vm: AppViewModel) {
             else "Record deaths, culled and sold birds and eggs collected each day. The CEO approves it before the bird count changes.",
         )
         BigButton(if (isCeo) "Daily bird record" else "Daily bird record: send to the CEO") { vm.go(Screen.RecordFlocks) }
+        if (isCeo) BigButton("Set egg & bird prices (for profit)", secondary = true) { vm.go(Screen.FlockPricesScreen) }
 
         Section("Birds on the farm now") {
             if (vm.flocks.isEmpty() && !vm.busy) Text(if (isCeo) "No flocks yet. Add one below." else "No flocks yet. The CEO adds them.")
@@ -86,6 +92,9 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
             Text("${f.name}: ${f.birds} birds" + if (f.active) "" else ". Closed.", fontWeight = FontWeight.Bold)
             Text("Placed ${f.placedDate}." + if (f.breed.isNotBlank()) " Breed: ${f.breed}." else "")
             BigButton("Feed & efficiency", secondary = true) { vm.go(Screen.FlockFeedScreen(f.id)) }
+            BigButton("Vaccines & health", secondary = true) { vm.go(Screen.FlockHealthScreen(f.id)) }
+            BigButton("Weight & growth", secondary = true) { vm.go(Screen.FlockWeightScreen(f.id)) }
+            BigButton("Profit", secondary = true) { vm.go(Screen.FlockProfitScreen(f.id)) }
             if (isCeo) {
                 BigButton(if (f.active) "Close flock ${f.name}" else "Reopen flock ${f.name}", secondary = true, enabled = !vm.busy) {
                     vm.setFlockActive(f.id, !f.active)
@@ -199,6 +208,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
 @Composable
 fun FlockFeedScreen(vm: AppViewModel, id: Long) {
     var kg by rememberSaveable { mutableStateOf("") }
+    var cost by rememberSaveable { mutableStateOf("") }
     var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(id) { vm.loadFlockFeed(id) }
@@ -209,24 +219,157 @@ fun FlockFeedScreen(vm: AppViewModel, id: Long) {
         Text("Feed given to ${f.flockName}, and how well it is turned into eggs. The production manager records feed; no approval needed.")
         Section("Efficiency so far") {
             KeyValue("Total feed (kg)", f.totalKg)
+            KeyValue("Total feed cost (GHS)", f.totalCost)
             KeyValue("Birds on hand", f.birds.toString())
             KeyValue("Feed per bird (kg)", f.kgPerBird.ifBlank { "—" })
-            KeyValue("Eggs recorded (crates)", f.eggsCrates)
             KeyValue("Feed per crate of eggs (kg)", f.kgPerCrate.ifBlank { "not enough egg records yet" })
-            Text("Feed per crate of eggs is the feed-conversion ratio for layers: the lower it is, the better the flock turns feed into eggs.")
+            KeyValue("Feed per kg of weight gain", f.kgPerKgGain.ifBlank { "needs weight records" })
+            Text("Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.")
         }
         Section("Record feed given") {
             Field("Feed given (kg)", kg, { kg = it }, KeyboardType.Decimal)
+            Field("Cost (GHS, optional)", cost, { cost = it }, KeyboardType.Decimal)
             Field("Date (year-month-day)", date, { date = it })
             Field("Note (optional), for example the feed type", note, { note = it })
             BigButton("Record feed", enabled = !vm.busy && kg.isNotBlank()) {
-                vm.recordFeed(id, kg, date, note); kg = ""; note = ""
+                vm.recordFeed(id, kg, cost, date, note); kg = ""; cost = ""; note = ""
             }
         }
         Section("Recent feed") {
             if (f.entries.isEmpty()) Text("No feed recorded yet.")
             f.entries.forEach { e ->
-                Text("${e.recordDate}: ${e.kg} kg" + if (e.note.isNotBlank()) " — ${e.note}" else "")
+                Text("${e.recordDate}: ${e.kg} kg" + (if (e.cost != "0.00") ", GHS ${e.cost}" else "") + if (e.note.isNotBlank()) " — ${e.note}" else "")
+            }
+        }
+    }
+}
+
+@Composable
+fun FlockHealthScreen(vm: AppViewModel, id: Long) {
+    var kind by rememberSaveable { mutableStateOf("VACCINE") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var cost by rememberSaveable { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var nextDue by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(id) { vm.loadFlockHealth(id) }
+    val f = vm.flockHealth
+    val kinds = listOf("VACCINE" to "Vaccine", "TREATMENT" to "Treatment / medicine", "CHECK" to "Check-up", "OTHER" to "Other")
+    fun label(k: String) = kinds.firstOrNull { it.first == k }?.second ?: k
+
+    ScreenScaffold("Vaccines & health", vm) {
+        if (f == null) { Text("Loading..."); return@ScreenScaffold }
+        Text("Vaccinations, treatments and health checks for ${f.flockName}. Set a next-due date for a vaccine and it is flagged when due.")
+        Section("Record a vaccine or treatment") {
+            kinds.forEach { (value, lab) ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                    .selectable(selected = kind == value, role = Role.RadioButton) { kind = value }.padding(vertical = 2.dp)) {
+                    RadioButton(selected = kind == value, onClick = null)
+                    Text(lab, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+            Field("Name (vaccine or medicine)", name, { name = it })
+            Field("Cost (GHS, optional)", cost, { cost = it }, KeyboardType.Decimal)
+            Field("Date (year-month-day)", date, { date = it })
+            Field("Next due (year-month-day, optional)", nextDue, { nextDue = it })
+            Field("Note (optional)", note, { note = it })
+            val ready = (kind != "VACCINE" && kind != "TREATMENT") || name.isNotBlank()
+            BigButton("Save record", enabled = !vm.busy && ready) {
+                vm.recordHealth(id, kind, name, cost, date, nextDue, note); name = ""; cost = ""; nextDue = ""; note = ""
+            }
+        }
+        Section("History") {
+            if (f.events.isEmpty()) Text("Nothing recorded yet.")
+            f.events.forEach { e ->
+                Text("${e.recordDate}: ${label(e.kind)}" + (if (e.name.isNotBlank()) " — ${e.name}" else "") +
+                    (if (e.cost != "0.00") ", GHS ${e.cost}" else "") +
+                    (if (e.nextDue.isNotBlank()) ". Next due ${e.nextDue}" + (if (e.dueSoon) " (due now)" else "") else "") +
+                    (if (e.note.isNotBlank()) ". ${e.note}" else ""))
+            }
+        }
+    }
+}
+
+@Composable
+fun FlockWeightScreen(vm: AppViewModel, id: Long) {
+    var grams by rememberSaveable { mutableStateOf("") }
+    var sample by rememberSaveable { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var note by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(id) { vm.loadFlockWeight(id) }
+    val f = vm.flockWeight
+
+    ScreenScaffold("Weight & growth", vm) {
+        if (f == null) { Text("Loading..."); return@ScreenScaffold }
+        Text("Average bird weight over time for ${f.flockName}. Record the average of a few weighed birds; the growth is worked out for you.")
+        Section("Growth so far") {
+            KeyValue("Latest average (kg)", f.latestKg.ifBlank { "—" })
+            KeyValue("First record (kg)", f.firstKg.ifBlank { "—" })
+            KeyValue("Total gain (kg)", f.gainKg.ifBlank { "—" })
+            KeyValue("Daily gain (g/day)", f.dailyGainG.ifBlank { "needs two records" })
+        }
+        Section("Record a weighing") {
+            Field("Average weight (grams)", grams, { grams = it }, KeyboardType.Number)
+            Field("Birds weighed (optional)", sample, { sample = it }, KeyboardType.Number)
+            Field("Date (year-month-day)", date, { date = it })
+            Field("Note (optional)", note, { note = it })
+            BigButton("Record weight", enabled = !vm.busy && grams.isNotBlank()) {
+                vm.recordWeight(id, grams, sample, date, note); grams = ""; sample = ""; note = ""
+            }
+        }
+        Section("Recent weighings") {
+            if (f.entries.isEmpty()) Text("No weights recorded yet.")
+            f.entries.forEach { e ->
+                Text("${e.recordDate}: ${e.kg} kg" + (if (e.sample > 1) " (${e.sample} birds)" else "") + if (e.note.isNotBlank()) " — ${e.note}" else "")
+            }
+        }
+    }
+}
+
+@Composable
+fun FlockProfitScreen(vm: AppViewModel, id: Long) {
+    LaunchedEffect(id) { vm.loadFlockProfit(id) }
+    val f = vm.flockProfit
+
+    ScreenScaffold("Profit", vm) {
+        if (f == null) { Text("Loading..."); return@ScreenScaffold }
+        Text("Money in from eggs produced and birds sold (at the prices you set), minus the feed and health costs recorded for ${f.flockName}.")
+        Section("Money in") {
+            KeyValue("Eggs (${f.eggsCrates} crates x GHS ${f.eggPrice})", "GHS ${f.eggRevenue}")
+            KeyValue("Birds sold (${f.birdsSold} x GHS ${f.birdPrice})", "GHS ${f.birdRevenue}")
+            KeyValue("Total money in", "GHS ${f.revenue}")
+        }
+        Section("Money out") {
+            KeyValue("Feed cost", "GHS ${f.feedCost}")
+            KeyValue("Health cost", "GHS ${f.healthCost}")
+            KeyValue("Total money out", "GHS ${f.costs}")
+        }
+        Text("Profit so far: GHS ${f.profit}", fontWeight = FontWeight.Bold)
+        if (f.eggPrice == "0.00" && f.birdPrice == "0.00") {
+            Text("Set the egg and bird prices on the Birds page so the money-in figures are filled in.")
+        }
+    }
+}
+
+@Composable
+fun FlockPricesScreen(vm: AppViewModel) {
+    var egg by rememberSaveable { mutableStateOf("") }
+    var bird by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.loadFlockPrices() }
+    val p = vm.flockPrices
+
+    ScreenScaffold("Egg & bird prices", vm) {
+        if (p == null) { Text("Loading..."); return@ScreenScaffold }
+        Section("Where things stand") {
+            Text("Egg crate price: GHS ${p.eggCratePrice}")
+            Text("Bird price: GHS ${p.birdPrice}")
+        }
+        Section("Change the prices") {
+            Text("These value the eggs produced and the birds sold when working out each flock's profit. Leave a box empty to keep what is saved.")
+            Field("Egg crate price (GHS)", egg, { egg = it }, KeyboardType.Decimal)
+            Field("Bird price (GHS)", bird, { bird = it }, KeyboardType.Decimal)
+            BigButton("Save", enabled = !vm.busy && (egg.isNotBlank() || bird.isNotBlank())) {
+                vm.saveFlockPrices(egg, bird); egg = ""; bird = ""
             }
         }
     }

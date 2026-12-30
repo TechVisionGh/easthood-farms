@@ -398,6 +398,50 @@ test("feed: a manager records feed and the feed-conversion ratio is worked out f
   assert.equal(bad.status, 400);
 });
 
+test("health, weight, per-flock profit, and switching a manager up to general manager", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 9", birds: "200", placed_date: "2026-01-01" } })).body.id;
+
+  // Vaccination & health: a vaccine with a cost and a next-due date.
+  const h = await api("POST", `flocks/${flock}/health`, { token: manager.token, json: { kind: "vaccine", name: "Newcastle", cost: "150", record_date: recentDate(3), next_due: "2026-06-01" } });
+  assert.equal(h.status, 201);
+  const health = (await api("GET", `flocks/${flock}/health`, { token: ceo.token })).body;
+  assert.equal(health.events.length, 1);
+  assert.equal(health.events[0].name, "Newcastle");
+  assert.equal(health.events[0].cost, "150.00");
+
+  // Weight & growth: two readings give the gain.
+  await api("POST", `flocks/${flock}/weight`, { token: manager.token, json: { grams: "1000", sample: "10", record_date: recentDate(10) } });
+  await api("POST", `flocks/${flock}/weight`, { token: manager.token, json: { grams: "1500", sample: "10", record_date: recentDate(0) } });
+  const weight = (await api("GET", `flocks/${flock}/weight`, { token: ceo.token })).body;
+  assert.equal(weight.latest_kg, "1.50");
+  assert.equal(weight.gain_kg, "0.50");
+
+  // Per-flock profit: prices, eggs and birds sold (approved), and a feed cost.
+  await api("POST", "settings/flock-prices", { token: ceo.token, json: { egg_crate_price: "45", bird_price: "90" } });
+  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "10", sold: "5" }] } });
+  const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((r) => r.status === "PENDING").id;
+  await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
+  await api("POST", `flocks/${flock}/feed`, { token: manager.token, json: { kg: "100", cost: "200", record_date: recentDate(2) } });
+  const profit = (await api("GET", `flocks/${flock}/profit`, { token: ceo.token })).body;
+  // revenue = 10 crates x 45 + 5 birds x 90 = 900; costs = feed 200 + health 150 = 350; profit = 550.
+  assert.equal(profit.revenue, "900.00");
+  assert.equal(profit.costs, "350.00");
+  assert.equal(profit.profit, "550.00");
+
+  // Role switch: the owner promotes the production manager to General Manager, who can then add staff.
+  const sw = await api("POST", `staff/${manager.id}/role`, { token: ceo.token, json: { role: "CEO" } });
+  assert.equal(sw.status, 200);
+  assert.equal(sw.body.role, "CEO");
+  const made = await api("POST", "staff", { token: manager.token, json: { username: "gm2", password: "a-long-password-2", role: "CEO" } });
+  assert.equal(made.status, 201);
+  // A cashier cannot switch roles.
+  const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  const denied = await api("POST", `staff/${cashier.id}/role`, { token: cashier.token, json: { role: "CEO" } });
+  assert.equal(denied.status, 403);
+});
+
 // ---------------------------------------------------------------- credit and expenses
 
 test("a credit sale is owed, and can be paid back part in cash", async () => {

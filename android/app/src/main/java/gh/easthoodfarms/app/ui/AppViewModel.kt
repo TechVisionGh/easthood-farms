@@ -63,6 +63,10 @@ sealed interface Screen {
     data object Flocks : Screen
     data object RecordFlocks : Screen
     data class FlockFeedScreen(val id: Long) : Screen
+    data class FlockHealthScreen(val id: Long) : Screen
+    data class FlockWeightScreen(val id: Long) : Screen
+    data class FlockProfitScreen(val id: Long) : Screen
+    data object FlockPricesScreen : Screen
 }
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -131,6 +135,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var flockDay by mutableStateOf<List<gh.easthoodfarms.app.data.FlockDay>>(emptyList())
         private set
     var flockFeed by mutableStateOf<gh.easthoodfarms.app.data.FlockFeed?>(null)
+        private set
+    var flockHealth by mutableStateOf<gh.easthoodfarms.app.data.FlockHealth?>(null)
+        private set
+    var flockWeight by mutableStateOf<gh.easthoodfarms.app.data.FlockWeight?>(null)
+        private set
+    var flockProfit by mutableStateOf<gh.easthoodfarms.app.data.FlockProfit?>(null)
+        private set
+    var flockPrices by mutableStateOf<gh.easthoodfarms.app.data.FlockPrices?>(null)
         private set
     var flockRequests by mutableStateOf<List<gh.easthoodfarms.app.data.FlockRequest>>(emptyList())
         private set
@@ -790,9 +802,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadFlockFeed(id: Long) = guarded { flockFeed = api.flockFeed(id) }
 
-    fun recordFeed(id: Long, kg: String, date: String, note: String) = guarded {
-        api.recordFeed(id, kg.trim(), date.trim(), note.trim())
+    fun recordFeed(id: Long, kg: String, cost: String, date: String, note: String) = guarded {
+        api.recordFeed(id, kg.trim(), cost.trim(), date.trim(), note.trim())
         flockFeed = api.flockFeed(id)
         message = "Feed recorded."
+    }
+
+    fun loadFlockHealth(id: Long) = guarded { flockHealth = api.flockHealth(id) }
+    fun recordHealth(id: Long, kind: String, name: String, cost: String, date: String, nextDue: String, note: String) = guarded {
+        api.recordHealth(id, kind, name.trim(), cost.trim(), date.trim(), nextDue.trim(), note.trim())
+        flockHealth = api.flockHealth(id)
+        message = "Health record saved."
+    }
+
+    fun loadFlockWeight(id: Long) = guarded { flockWeight = api.flockWeight(id) }
+    fun recordWeight(id: Long, grams: String, sample: String, date: String, note: String) = guarded {
+        api.recordWeight(id, grams.trim(), sample.trim(), date.trim(), note.trim())
+        flockWeight = api.flockWeight(id)
+        message = "Weight recorded."
+    }
+
+    fun loadFlockProfit(id: Long) = guarded { flockProfit = api.flockProfit(id) }
+
+    fun loadFlockPrices() = guarded { flockPrices = api.flockPrices() }
+    fun saveFlockPrices(egg: String, bird: String) = guarded {
+        flockPrices = api.saveFlockPrices(egg.trim(), bird.trim())
+        message = "Saved. Per-flock profit now uses these prices."
+    }
+
+    fun changeRole(id: Long, role: String, reportsTo: Long?) = guarded {
+        api.changeRole(id, role, reportsTo)
+        team = api.team()
+        message = "Role changed."
     }
 }

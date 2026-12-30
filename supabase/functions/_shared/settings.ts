@@ -5,6 +5,7 @@ import { cfg } from "./config.ts";
 import { decryptText, encryptText } from "./crypto.ts";
 import { db, type Row, type Sql } from "./db.ts";
 import { BadRequest } from "./errors.ts";
+import { fmt, parseCents } from "./money.ts";
 
 export const SETTING_KEYS = {
   apiKey: "payclaim_api_key",
@@ -16,6 +17,8 @@ export const SETTING_KEYS = {
   ceoEmail: "ceo_email",
   creditLimit: "credit_limit",
   creditOverdueDays: "credit_overdue_days",
+  eggCratePrice: "egg_crate_price",
+  birdPrice: "bird_price",
 } as const;
 
 const SECRET_KEYS: string[] = [SETTING_KEYS.apiKey, SETTING_KEYS.webhookSecret, SETTING_KEYS.brevoApiKey];
@@ -240,6 +243,48 @@ export async function saveCreditSettings(q: Sql, actorId: number, input: Row, ct
     await audit(t, actorId, "settings.credit_updated", {
       targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx,
     });
+  });
+  return changes.map((c) => c[0]);
+}
+
+// ---- flock prices (for per-flock profit), in cents ----
+export async function getFlockPrices(q: Sql = db()): Promise<{ eggPrice: number; birdPrice: number }> {
+  const rows = await stored(q);
+  return {
+    eggPrice: parseCents(rows.get(SETTING_KEYS.eggCratePrice)?.value) ?? 0,
+    birdPrice: parseCents(rows.get(SETTING_KEYS.birdPrice)?.value) ?? 0,
+  };
+}
+
+export async function flockPricesStatus(q: Sql) {
+  const p = await getFlockPrices(q);
+  return { egg_crate_price: fmt(p.eggPrice), bird_price: fmt(p.birdPrice) };
+}
+
+export async function saveFlockPrices(q: Sql, actorId: number, input: Row, ctx: Ctx): Promise<string[]> {
+  const changes: [string, string, boolean][] = [];
+  const egg = cleaned(String(input.egg_crate_price ?? ""));
+  if (egg !== "") {
+    const n = Number(egg);
+    if (!Number.isFinite(n) || n < 0) throw new BadRequest("Enter the egg crate price as a number in GHS, for example 45.50.");
+    changes.push([SETTING_KEYS.eggCratePrice, fmt(Math.round(n * 100)), false]);
+  }
+  const bird = cleaned(String(input.bird_price ?? ""));
+  if (bird !== "") {
+    const n = Number(bird);
+    if (!Number.isFinite(n) || n < 0) throw new BadRequest("Enter the bird price as a number in GHS, for example 90.");
+    changes.push([SETTING_KEYS.birdPrice, fmt(Math.round(n * 100)), false]);
+  }
+  if (changes.length === 0) throw new BadRequest("Nothing to save. Fill in at least one box.");
+  await q.begin(async (tx) => {
+    const t = tx as unknown as Sql;
+    for (const [k, v, isSecret] of changes) {
+      await t`insert into farm.app_settings (key, value, is_secret, updated_by, updated_at)
+              values (${k}, ${v}, ${isSecret}, ${actorId}, now())
+              on conflict (key) do update set value = excluded.value, is_secret = excluded.is_secret,
+                updated_by = excluded.updated_by, updated_at = now()`;
+    }
+    await audit(t, actorId, "settings.flock_prices_updated", { targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx });
   });
   return changes.map((c) => c[0]);
 }

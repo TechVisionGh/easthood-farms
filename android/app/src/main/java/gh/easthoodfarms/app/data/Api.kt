@@ -387,8 +387,26 @@ class Api(
     suspend fun rejectFlockRequest(id: Long, note: String) { call("POST", "flocks/requests/$id/reject", JSONObject().put("note", note)) }
 
     suspend fun flockFeed(id: Long): FlockFeed = call("GET", "flocks/$id/feed").toFlockFeed()
-    suspend fun recordFeed(id: Long, kg: String, date: String, note: String) {
-        call("POST", "flocks/$id/feed", JSONObject().put("kg", kg).put("record_date", date).put("note", note))
+    suspend fun recordFeed(id: Long, kg: String, cost: String, date: String, note: String) {
+        call("POST", "flocks/$id/feed", JSONObject().put("kg", kg).put("cost", cost).put("record_date", date).put("note", note))
+    }
+    suspend fun flockHealth(id: Long): FlockHealth = call("GET", "flocks/$id/health").toFlockHealth()
+    suspend fun recordHealth(id: Long, kind: String, name: String, cost: String, date: String, nextDue: String, note: String) {
+        call("POST", "flocks/$id/health", JSONObject().put("kind", kind).put("name", name).put("cost", cost)
+            .put("record_date", date).put("next_due", nextDue).put("note", note))
+    }
+    suspend fun flockWeight(id: Long): FlockWeight = call("GET", "flocks/$id/weight").toFlockWeight()
+    suspend fun recordWeight(id: Long, grams: String, sample: String, date: String, note: String) {
+        call("POST", "flocks/$id/weight", JSONObject().put("grams", grams).put("sample", sample).put("record_date", date).put("note", note))
+    }
+    suspend fun flockProfit(id: Long): FlockProfit = call("GET", "flocks/$id/profit").toFlockProfit()
+    suspend fun flockPrices(): FlockPrices = call("GET", "settings/flock-prices").toFlockPrices()
+    suspend fun saveFlockPrices(egg: String, bird: String): FlockPrices =
+        call("POST", "settings/flock-prices", JSONObject().put("egg_crate_price", egg).put("bird_price", bird)).toFlockPrices()
+    suspend fun changeRole(id: Long, role: String, reportsTo: Long?) {
+        val b = JSONObject().put("role", role)
+        if (role == "CASHIER" && reportsTo != null) b.put("reports_to", reportsTo)
+        call("POST", "staff/$id/role", b)
     }
 
     /** Returns the suggested file name and the CSV bytes. */

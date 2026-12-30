@@ -6,6 +6,7 @@ import type { Row, Sql } from "./db.ts";
 import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.ts";
 import { fmt, parseCents } from "./money.ts";
 import { entryDate } from "./stock.ts";
+import { getFlockPrices } from "./settings.ts";
 
 const MAX_BIRDS = 5_000_000;
 
@@ -111,6 +112,33 @@ export async function flockDaily(q: Sql, dateInput: unknown): Promise<Row[]> {
   });
 }
 
+// ---- shared helpers for feed/health/weight/profit ----
+const twoDp = (n: number): string => (Math.round(n * 100) / 100).toFixed(2);
+
+function moneyCents(v: unknown, what: string): number {
+  const s = String(v ?? "").trim();
+  if (s === "") return 0;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) throw new BadRequest(`${what} must be a number in GHS, for example 120.`);
+  if (n > 100_000_000) throw new BadRequest(`${what} is too large.`);
+  return Math.round(n * 100);
+}
+
+function cleanDate(v: unknown): string {
+  const date = String(v ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest("The date must look like 2026-10-22.");
+  if (date > today) throw new BadRequest("The date cannot be in the future.");
+  return date;
+}
+
+async function weightGainKg(q: Sql, flockId: number, birds: number): Promise<number> {
+  const rows = await q`select grams from farm.weight_entries where flock_id = ${flockId} order by record_date asc, id asc`;
+  if (rows.length < 2 || birds <= 0) return 0;
+  const gainPerBird = (Number(rows[rows.length - 1].grams) - Number(rows[0].grams)) / 1000;
+  return gainPerBird > 0 ? gainPerBird * birds : 0;
+}
+
 // ---- feed and the feed-conversion ratio (FCR) ----
 export async function recordFeed(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
   const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
@@ -119,14 +147,12 @@ export async function recordFeed(q: Sql, user: { id: number }, flockId: number, 
   if (!Number.isFinite(kgNum) || kgNum <= 0) throw new BadRequest("Enter the feed given, in kilograms, for example 50.");
   if (kgNum > 1_000_000) throw new BadRequest("That feed amount is too large.");
   const kgCents = Math.round(kgNum * 100);
-  const date = String(b.record_date ?? "").trim() || new Date().toISOString().slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest("The date must look like 2026-10-22.");
-  if (date > today) throw new BadRequest("The date cannot be in the future.");
+  const costCents = moneyCents(b.cost, "The feed cost");
+  const date = cleanDate(b.record_date);
   return await q.begin(async (tx) => {
     const t = tx as unknown as Sql;
-    const [row] = await t`insert into farm.feed_entries (flock_id, record_date, kg, note, recorded_by)
-      values (${flockId}, ${date}, ${fmt(kgCents)}, ${String(b.note ?? "").trim().slice(0, 200)}, ${user.id}) returning id`;
+    const [row] = await t`insert into farm.feed_entries (flock_id, record_date, kg, cost, note, recorded_by)
+      values (${flockId}, ${date}, ${fmt(kgCents)}, ${fmt(costCents)}, ${String(b.note ?? "").trim().slice(0, 200)}, ${user.id}) returning id`;
     await audit(t, user.id, "feed.recorded", { targetType: "Flock", targetId: flockId, detail: { kg: fmt(kgCents), date }, ctx });
     return row.id as number;
   }) as unknown as number;
@@ -135,21 +161,134 @@ export async function recordFeed(q: Sql, user: { id: number }, flockId: number, 
 export async function flockFeed(q: Sql, flockId: number): Promise<Row> {
   const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
   if (!flock) throw new NotFound("That flock was not found.");
-  const entries = await q`select id, record_date, kg, note from farm.feed_entries where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
-  const [tot] = await q`select coalesce(sum(kg), 0)::text as kg from farm.feed_entries where flock_id = ${flockId}`;
+  const entries = await q`select id, record_date, kg, cost, note from farm.feed_entries where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
+  const [tot] = await q`select coalesce(sum(kg), 0)::text as kg, coalesce(sum(cost), 0)::text as cost from farm.feed_entries where flock_id = ${flockId}`;
   const [eg] = await q`select coalesce(sum(eggs), 0)::text as crates from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
   const birds = await birdsOnHand(q, flockId);
   const kgCents = parseCents(tot.kg) ?? 0;
   const crateCents = parseCents(eg.crates) ?? 0;
-  const twoDp = (n: number): string => (Math.round(n * 100) / 100).toFixed(2);
+  const gainKg = await weightGainKg(q, flockId, birds);
   return {
     flock: { id: flock.id, name: flock.name, breed: flock.breed },
     birds,
     total_kg: fmt(kgCents),
+    total_cost: fmt(parseCents(tot.cost) ?? 0),
     eggs_crates: fmt(crateCents),
     kg_per_bird: birds > 0 ? twoDp(kgCents / 100 / birds) : "",
     kg_per_crate: crateCents > 0 ? twoDp(kgCents / crateCents) : "",
-    entries: entries.map((e) => ({ id: Number(e.id), record_date: isoDay(e.record_date), kg: fmt(parseCents(e.kg) ?? 0), note: e.note })),
+    kg_per_kg_gain: gainKg > 0 ? twoDp(kgCents / 100 / gainKg) : "",
+    entries: entries.map((e) => ({ id: Number(e.id), record_date: isoDay(e.record_date), kg: fmt(parseCents(e.kg) ?? 0), cost: fmt(parseCents(e.cost) ?? 0), note: e.note })),
+  } as unknown as Row;
+}
+
+// ---- vaccination and health ----
+const HEALTH_KINDS = ["VACCINE", "TREATMENT", "CHECK", "OTHER"];
+
+export async function recordHealth(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const kind = String(b.kind ?? "").trim().toUpperCase();
+  if (!HEALTH_KINDS.includes(kind)) throw new BadRequest("Choose vaccine, treatment, check-up or other.");
+  const name = String(b.name ?? "").trim();
+  if ((kind === "VACCINE" || kind === "TREATMENT") && name.length < 2) throw new BadRequest("Enter the name of the vaccine or medicine.");
+  const costCents = moneyCents(b.cost, "The cost");
+  const date = cleanDate(b.record_date);
+  let nextDue: string | null = null;
+  if (String(b.next_due ?? "").trim()) {
+    nextDue = String(b.next_due).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDue)) throw new BadRequest("The next-due date must look like 2026-10-22.");
+  }
+  return await q.begin(async (tx) => {
+    const t = tx as unknown as Sql;
+    const [row] = await t`insert into farm.health_events (flock_id, record_date, kind, name, cost, next_due, note, recorded_by)
+      values (${flockId}, ${date}, ${kind}, ${name.slice(0, 120)}, ${fmt(costCents)}, ${nextDue}, ${String(b.note ?? "").trim().slice(0, 300)}, ${user.id}) returning id`;
+    await audit(t, user.id, "health.recorded", { targetType: "Flock", targetId: flockId, detail: { kind, name, date }, ctx });
+    return row.id as number;
+  }) as unknown as number;
+}
+
+export async function flockHealth(q: Sql, flockId: number): Promise<Row> {
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const rows = await q`select id, record_date, kind, name, cost, next_due, note from farm.health_events where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    flock: { id: flock.id, name: flock.name, breed: flock.breed },
+    events: rows.map((r) => ({
+      id: Number(r.id), record_date: isoDay(r.record_date), kind: r.kind, name: r.name,
+      cost: fmt(parseCents(r.cost) ?? 0), next_due: r.next_due ? isoDay(r.next_due) : "",
+      due_soon: r.next_due ? isoDay(r.next_due) <= today : false, note: r.note,
+    })),
+  } as unknown as Row;
+}
+
+// ---- weight and growth ----
+export async function recordWeight(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const grams = Number(String(b.grams ?? "").trim());
+  if (!Number.isInteger(grams) || grams <= 0) throw new BadRequest("Enter the average weight in grams, for example 1800.");
+  if (grams > 50_000) throw new BadRequest("That weight looks too large. Enter grams, for example 1800.");
+  let sample = Number(String(b.sample ?? "").trim() || "1");
+  if (!Number.isInteger(sample) || sample < 1) sample = 1;
+  const date = cleanDate(b.record_date);
+  return await q.begin(async (tx) => {
+    const t = tx as unknown as Sql;
+    const [row] = await t`insert into farm.weight_entries (flock_id, record_date, grams, sample, note, recorded_by)
+      values (${flockId}, ${date}, ${grams}, ${sample}, ${String(b.note ?? "").trim().slice(0, 200)}, ${user.id}) returning id`;
+    await audit(t, user.id, "weight.recorded", { targetType: "Flock", targetId: flockId, detail: { grams, date }, ctx });
+    return row.id as number;
+  }) as unknown as number;
+}
+
+export async function flockWeight(q: Sql, flockId: number): Promise<Row> {
+  const [flock] = await q`select id, name, breed, placed_date from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const rows = await q`select id, record_date, grams, sample, note from farm.weight_entries where flock_id = ${flockId} order by record_date asc, id asc`;
+  let latest = "", first = "", gain = "", dailyGain = "";
+  if (rows.length > 0) {
+    const f = rows[0], l = rows[rows.length - 1];
+    first = twoDp(Number(f.grams) / 1000);
+    latest = twoDp(Number(l.grams) / 1000);
+    const gainKg = (Number(l.grams) - Number(f.grams)) / 1000;
+    gain = twoDp(gainKg);
+    const days = Math.max(1, Math.round((new Date(isoDay(l.record_date)).getTime() - new Date(isoDay(f.record_date)).getTime()) / 86400000));
+    if (rows.length > 1 && gainKg > 0) dailyGain = String(Math.round((gainKg * 1000) / days));
+  }
+  return {
+    flock: { id: flock.id, name: flock.name, breed: flock.breed },
+    latest_kg: latest, first_kg: first, gain_kg: gain, daily_gain_g: dailyGain,
+    entries: rows.slice().reverse().map((r) => ({
+      id: Number(r.id), record_date: isoDay(r.record_date), grams: Number(r.grams),
+      kg: twoDp(Number(r.grams) / 1000), sample: Number(r.sample), note: r.note,
+    })),
+  } as unknown as Row;
+}
+
+// ---- per-flock profit ----
+export async function flockProfit(q: Sql, flockId: number): Promise<Row> {
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const { eggPrice, birdPrice } = await getFlockPrices(q);
+  const [eg] = await q`select coalesce(sum(eggs), 0)::text as crates from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
+  const [sold] = await q`select coalesce(-sum(delta), 0)::int as n from farm.flock_movements where flock_id = ${flockId} and reason = 'SOLD'`;
+  const [fc] = await q`select coalesce(sum(cost), 0)::text as c from farm.feed_entries where flock_id = ${flockId}`;
+  const [hc] = await q`select coalesce(sum(cost), 0)::text as c from farm.health_events where flock_id = ${flockId}`;
+  const crates = (parseCents(eg.crates) ?? 0) / 100;
+  const birdsSold = Number(sold.n);
+  const eggRevenue = Math.round(crates * eggPrice);
+  const birdRevenue = birdsSold * birdPrice;
+  const revenue = eggRevenue + birdRevenue;
+  const feedCost = parseCents(fc.c) ?? 0;
+  const healthCost = parseCents(hc.c) ?? 0;
+  const costs = feedCost + healthCost;
+  return {
+    flock: { id: flock.id, name: flock.name, breed: flock.breed },
+    egg_price: fmt(eggPrice), bird_price: fmt(birdPrice),
+    eggs_crates: fmt(parseCents(eg.crates) ?? 0), birds_sold: birdsSold,
+    egg_revenue: fmt(eggRevenue), bird_revenue: fmt(birdRevenue), revenue: fmt(revenue),
+    feed_cost: fmt(feedCost), health_cost: fmt(healthCost), costs: fmt(costs),
+    profit: fmt(revenue - costs),
   } as unknown as Row;
 }
 

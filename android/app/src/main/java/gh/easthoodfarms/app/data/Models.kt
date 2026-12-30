@@ -360,23 +360,69 @@ fun JSONObject.toFlock(): Flock = Flock(
     active = optBoolean("active", true), birds = optInt("birds", 0),
 )
 
-data class FeedEntry(val id: Long, val recordDate: String, val kg: String, val note: String)
+data class FeedEntry(val id: Long, val recordDate: String, val kg: String, val cost: String, val note: String)
 data class FlockFeed(
-    val flockName: String, val birds: Int, val totalKg: String, val eggsCrates: String,
-    val kgPerBird: String, val kgPerCrate: String, val entries: List<FeedEntry>,
+    val flockName: String, val birds: Int, val totalKg: String, val totalCost: String, val eggsCrates: String,
+    val kgPerBird: String, val kgPerCrate: String, val kgPerKgGain: String, val entries: List<FeedEntry>,
 )
 
 fun JSONObject.toFlockFeed(): FlockFeed {
     val f = getJSONObject("flock")
     return FlockFeed(
         flockName = f.optString("name", ""), birds = optInt("birds", 0),
-        totalKg = optString("total_kg", "0.00"), eggsCrates = optString("eggs_crates", "0.00"),
+        totalKg = optString("total_kg", "0.00"), totalCost = optString("total_cost", "0.00"),
+        eggsCrates = optString("eggs_crates", "0.00"),
         kgPerBird = optString("kg_per_bird", ""), kgPerCrate = optString("kg_per_crate", ""),
+        kgPerKgGain = optString("kg_per_kg_gain", ""),
         entries = list("entries").map {
-            FeedEntry(it.getLong("id"), it.optString("record_date", ""), it.optString("kg", "0.00"), it.optString("note", ""))
+            FeedEntry(it.getLong("id"), it.optString("record_date", ""), it.optString("kg", "0.00"), it.optString("cost", "0.00"), it.optString("note", ""))
         },
     )
 }
+
+data class HealthEvent(val id: Long, val recordDate: String, val kind: String, val name: String, val cost: String, val nextDue: String, val dueSoon: Boolean, val note: String)
+data class FlockHealth(val flockName: String, val events: List<HealthEvent>)
+
+fun JSONObject.toFlockHealth(): FlockHealth = FlockHealth(
+    flockName = getJSONObject("flock").optString("name", ""),
+    events = list("events").map {
+        HealthEvent(it.getLong("id"), it.optString("record_date", ""), it.optString("kind", ""), it.optString("name", ""),
+            it.optString("cost", "0.00"), it.optString("next_due", ""), it.optBoolean("due_soon", false), it.optString("note", ""))
+    },
+)
+
+data class WeightEntry(val id: Long, val recordDate: String, val kg: String, val sample: Int, val note: String)
+data class FlockWeight(
+    val flockName: String, val latestKg: String, val firstKg: String, val gainKg: String, val dailyGainG: String,
+    val entries: List<WeightEntry>,
+)
+
+fun JSONObject.toFlockWeight(): FlockWeight = FlockWeight(
+    flockName = getJSONObject("flock").optString("name", ""),
+    latestKg = optString("latest_kg", ""), firstKg = optString("first_kg", ""),
+    gainKg = optString("gain_kg", ""), dailyGainG = optString("daily_gain_g", ""),
+    entries = list("entries").map {
+        WeightEntry(it.getLong("id"), it.optString("record_date", ""), it.optString("kg", "0.00"), it.optInt("sample", 1), it.optString("note", ""))
+    },
+)
+
+data class FlockProfit(
+    val flockName: String, val eggPrice: String, val birdPrice: String, val eggsCrates: String, val birdsSold: Int,
+    val eggRevenue: String, val birdRevenue: String, val revenue: String,
+    val feedCost: String, val healthCost: String, val costs: String, val profit: String,
+)
+
+fun JSONObject.toFlockProfit(): FlockProfit = FlockProfit(
+    flockName = getJSONObject("flock").optString("name", ""),
+    eggPrice = optString("egg_price", "0.00"), birdPrice = optString("bird_price", "0.00"),
+    eggsCrates = optString("eggs_crates", "0.00"), birdsSold = optInt("birds_sold", 0),
+    eggRevenue = optString("egg_revenue", "0.00"), birdRevenue = optString("bird_revenue", "0.00"), revenue = optString("revenue", "0.00"),
+    feedCost = optString("feed_cost", "0.00"), healthCost = optString("health_cost", "0.00"),
+    costs = optString("costs", "0.00"), profit = optString("profit", "0.00"),
+)
+
+data class FlockPrices(val eggCratePrice: String, val birdPrice: String)
+fun JSONObject.toFlockPrices(): FlockPrices = FlockPrices(optString("egg_crate_price", "0.00"), optString("bird_price", "0.00"))
 
 data class FlockDay(
     val id: Long, val name: String, val opening: Int, val deaths: Int, val culled: Int, val sold: Int, val added: Int,

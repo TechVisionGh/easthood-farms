@@ -117,6 +117,18 @@ async function main() {
     await fill("New password (10 or more characters)", "another-long-pass");
     await click("Change password");
     await notice("Password changed");
+    // Switching roles: promote a production manager to General Manager.
+    await menu("Team and accounts");
+    await click("Add a production manager");
+    await fill("Full name", "Temp Manager");
+    await fill("Username for signing in", "tempmgr");
+    await fill("Password (10 or more characters)", PASSWORD);
+    await click("Create production manager account");
+    await notice("account created");
+    await click("Temp Manager", false);
+    await page.getByRole("radio", { name: "General Manager" }).check();
+    await click("Change to General Manager");
+    await notice("Role changed");
   });
 
   await step("CEO: products, stock and flocks", async () => {
@@ -157,6 +169,27 @@ async function main() {
     await notice("Feed recorded");
     await see("Feed per bird (kg)");
     await click("Back to birds");
+    // Vaccination & health.
+    await click("Vaccines & health");
+    await fill("Name (vaccine or medicine)", "Newcastle");
+    await click("Save record");
+    await notice("Health record saved");
+    await click("Back to birds");
+    // Weight & growth.
+    await click("Weight & growth");
+    await fill("Average weight (grams)", "1200");
+    await click("Record weight");
+    await notice("Weight recorded");
+    await click("Back to birds");
+    // Per-flock profit and the prices it uses.
+    await click("Profit");
+    await see("Profit so far");
+    await click("Back to birds");
+    await click("Set egg & bird prices (for profit)");
+    await fill("Egg crate price (GHS)", "45");
+    await fill("Bird price (GHS)", "90");
+    await click("Save");
+    await notice("Per-flock profit now uses these prices");
     await signOut();
   });
 

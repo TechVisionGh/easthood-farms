@@ -8,7 +8,7 @@
 -- because MySQL allows many NULLs in a unique index but has no partial indexes.
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS feed_entries, flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
+DROP TABLE IF EXISTS feed_entries, health_events, weight_entries, flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
   expenses, password_resets, app_settings, unmatched_provider_payments, webhook_deliveries, payments,
   sale_items, sales, audit_events, location_pings, work_sessions, location_consents, kyc_profiles,
   api_tokens, employees;
@@ -409,6 +409,7 @@ CREATE TABLE feed_entries (
     flock_id     INT NOT NULL,
     record_date  DATE NOT NULL,
     kg           DECIMAL(12, 2) NOT NULL,
+    cost         DECIMAL(12, 2) NOT NULL DEFAULT 0,
     note         VARCHAR(200) NOT NULL DEFAULT '',
     recorded_by  INT NOT NULL,
     created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -416,6 +417,43 @@ CREATE TABLE feed_entries (
     CONSTRAINT feed_kg_check CHECK (kg > 0),
     CONSTRAINT feed_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
     CONSTRAINT feed_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------ vaccination and health events
+
+CREATE TABLE health_events (
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    flock_id     INT NOT NULL,
+    record_date  DATE NOT NULL,
+    kind         VARCHAR(16) NOT NULL,
+    name         VARCHAR(120) NOT NULL DEFAULT '',
+    cost         DECIMAL(12, 2) NOT NULL DEFAULT 0,
+    next_due     DATE NULL,
+    note         VARCHAR(300) NOT NULL DEFAULT '',
+    recorded_by  INT NOT NULL,
+    created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    KEY health_events_flock (flock_id, record_date),
+    CONSTRAINT health_kind_check CHECK (kind IN ('VACCINE', 'TREATMENT', 'CHECK', 'OTHER')),
+    CONSTRAINT health_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
+    CONSTRAINT health_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------ weight and growth
+
+CREATE TABLE weight_entries (
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    flock_id     INT NOT NULL,
+    record_date  DATE NOT NULL,
+    grams        INT NOT NULL,
+    sample       INT NOT NULL DEFAULT 1,
+    note         VARCHAR(200) NOT NULL DEFAULT '',
+    recorded_by  INT NOT NULL,
+    created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    KEY weight_entries_flock (flock_id, record_date),
+    CONSTRAINT weight_grams_check CHECK (grams > 0),
+    CONSTRAINT weight_sample_check CHECK (sample > 0),
+    CONSTRAINT weight_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
+    CONSTRAINT weight_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------ append-only ledgers and audit

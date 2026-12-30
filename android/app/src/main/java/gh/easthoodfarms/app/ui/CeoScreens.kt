@@ -135,6 +135,10 @@ fun TeamMemberScreen(vm: AppViewModel, id: Long) {
     val m = vm.team.firstOrNull { it.id == id }
     var password by rememberSaveable { mutableStateOf("") }
     var show by rememberSaveable { mutableStateOf(false) }
+    var newRole by rememberSaveable { mutableStateOf("") }
+    var mgrId by rememberSaveable { mutableStateOf(-1L) }
+    val isCeo = vm.me?.isCeoLike == true
+    val managers = vm.team.filter { it.role == "MANAGER" && it.active && it.id != id }
     ScreenScaffold(m?.name ?: "Account", vm) {
         if (m == null) { Text("This account is not in the list. Go back and refresh."); return@ScreenScaffold }
         Section("Account") {
@@ -143,6 +147,32 @@ fun TeamMemberScreen(vm: AppViewModel, id: Long) {
             Text(if (m.active) "Active" else "Suspended. They cannot sign in.")
             BigButton(if (m.active) "Suspend this account" else "Make active again", danger = m.active, enabled = !vm.busy) {
                 vm.setActive(m.id, !m.active)
+            }
+        }
+        if (isCeo) {
+            Section("Change role") {
+                Text("Move this person between the three roles. A General Manager can add and manage staff, like you.")
+                listOf("CASHIER" to "Cashier", "MANAGER" to "Production Manager", "CEO" to "General Manager").forEach { (value, lab) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = newRole == value, role = Role.RadioButton) { newRole = value }.padding(vertical = 2.dp)) {
+                        RadioButton(selected = newRole == value, onClick = null)
+                        Text(lab, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                if (newRole == "CASHIER") {
+                    Text("Reports to which production manager:")
+                    managers.forEach { mm ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                            .selectable(selected = mgrId == mm.id, role = Role.RadioButton) { mgrId = mm.id }.padding(vertical = 2.dp)) {
+                            RadioButton(selected = mgrId == mm.id, onClick = null)
+                            Text(mm.name, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                val ready = newRole.isNotBlank() && newRole != m.role && (newRole != "CASHIER" || mgrId > 0)
+                BigButton("Change role", enabled = !vm.busy && ready) {
+                    vm.changeRole(m.id, newRole, if (newRole == "CASHIER") mgrId else null); newRole = ""
+                }
             }
         }
         Section("Set a new password") {

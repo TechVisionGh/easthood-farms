@@ -25,13 +25,14 @@ import { processWebhook } from "./lib/webhook.js";
 import {
   approveReset, completeReset, denyReset, pendingResets, requestReset, resetRequestUsername, setPasswordForRequest,
 } from "./lib/resets.js";
-import { creditStatus, emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, savePayclaimSettings } from "./lib/settings.js";
+import { creditStatus, emailStatus, flockPricesStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, saveFlockPrices, savePayclaimSettings } from "./lib/settings.js";
 import {
   approveRequest, createProduct, dailyStock, listProducts, listRequests, lowStockAlerts, rejectRequest, submitProduction,
   submitRequest, updateProduct,
 } from "./lib/stock.js";
 import {
-  approveFlockRequest, createFlock, flockDaily, flockFeed, listFlockRequests, listFlocks, recordFeed, rejectFlockRequest, submitFlockRecord, updateFlock,
+  approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
+  recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "./lib/flocks.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
@@ -531,6 +532,37 @@ export function createApp() {
     res.json({ ok: true });
   });
 
+  // Only a General Manager (CEO) or the Owner can switch someone's role — for example, promoting a
+  // production manager to General Manager so they can assign staff themselves.
+  route("post", "/staff/:id/role", CEO_PLUS, async (req, res) => {
+    const sql = db();
+    const id = Number(req.params.id);
+    if (id === req.user.id) throw new BadRequest("You cannot change your own role.");
+    const [target] = await sql`select id, username, role from farm.employees where id = ${id}`;
+    if (!target) throw new NotFound("That person was not found.");
+    if (target.role === "DEVELOPER") throw new BadRequest("The owner's role cannot be changed here.");
+    const role = String(req.body?.role ?? "");
+    const allowed = ["CEO", "MANAGER", "CASHIER"];
+    if (!allowed.includes(role)) throw new BadRequest(`Role must be one of: ${allowed.join(", ")}.`);
+    if (role === target.role) throw new BadRequest("That person already has this role.");
+    if (target.role === "MANAGER" && role !== "MANAGER") {
+      const [c] = await sql`select count(*) as n from farm.employees where reports_to = ${id} and role = 'CASHIER' and is_active`;
+      if (Number(c.n) > 0) throw new RuleError("Move this manager's cashiers to another manager first, then change the role.");
+    }
+    let reportsTo = null;
+    if (role === "CASHIER") {
+      const requested = Number(req.body?.reports_to);
+      reportsTo = Number.isInteger(requested) ? requested : -1;
+      const [mgr] = await sql`select id from farm.employees where id = ${reportsTo} and role = 'MANAGER' and is_active`;
+      if (!mgr) throw new BadRequest("Choose the production manager this cashier will report to.");
+    }
+    await sql.begin(async (q) => {
+      await q`update farm.employees set role = ${role}, reports_to = ${reportsTo} where id = ${id}`;
+      await audit(q, req.user.id, "staff.role_changed", { targetType: "FarmEmployee", targetId: id, detail: { from: target.role, to: role }, ctx: ctxOf(req) });
+    });
+    res.json({ ok: true, role });
+  });
+
   route("post", "/staff/:id/active", MANAGERS, async (req, res) => {
     const sql = db();
     const target = await supervisedEmployee(sql, req.user, Number(req.params.id));
@@ -569,6 +601,11 @@ export function createApp() {
   route("post", "/settings/credit", CEO_PLUS, async (req, res) => {
     await saveCreditSettings(db(), req.user.id, req.body ?? {}, ctxOf(req));
     res.json(await creditStatus(db()));
+  });
+  route("get", "/settings/flock-prices", MANAGERS, async (_req, res) => res.json(await flockPricesStatus(db())));
+  route("post", "/settings/flock-prices", CEO_PLUS, async (req, res) => {
+    await saveFlockPrices(db(), req.user.id, req.body ?? {}, ctxOf(req));
+    res.json(await flockPricesStatus(db()));
   });
   route("post", "/settings/email/test", CEO_PLUS, async (_req, res) => {
     const sql = db();
@@ -670,6 +707,13 @@ export function createApp() {
   route("get", "/flocks/:id/feed", MANAGERS, async (req, res) => res.json(await flockFeed(db(), Number(req.params.id))));
   route("post", "/flocks/:id/feed", MANAGERS, async (req, res) =>
     res.status(201).json({ id: await recordFeed(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
+  route("get", "/flocks/:id/health", MANAGERS, async (req, res) => res.json(await flockHealth(db(), Number(req.params.id))));
+  route("post", "/flocks/:id/health", MANAGERS, async (req, res) =>
+    res.status(201).json({ id: await recordHealth(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
+  route("get", "/flocks/:id/weight", MANAGERS, async (req, res) => res.json(await flockWeight(db(), Number(req.params.id))));
+  route("post", "/flocks/:id/weight", MANAGERS, async (req, res) =>
+    res.status(201).json({ id: await recordWeight(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
+  route("get", "/flocks/:id/profit", MANAGERS, async (req, res) => res.json(await flockProfit(db(), Number(req.params.id))));
   route("post", "/flocks/:id", CEO_PLUS, async (req, res) => {
     await updateFlock(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
     res.json({ ok: true });

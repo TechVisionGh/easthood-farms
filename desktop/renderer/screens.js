@@ -429,12 +429,21 @@ function TeamMember({ id }) {
   const m = vm.team.find((t) => t.id === id);
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
+  const [newRole, setNewRole] = useState("");
+  const [mgr, setMgr] = useState(null);
+  const managers = vm.team.filter((t) => t.role === "MANAGER" && t.active && t.id !== id);
   if (!m) return html`<${Page} title="Account"><p>This account is not in the list. Go back and refresh.</p><//>`;
   return html`<${Page} title=${m.name}><${Grid}>
     <${Section} title="Account"><p>${roleLabel(m.role)}, username ${m.username}</p>
       ${m.branch && html`<p>Branch: ${m.branch}</p>`}
       <p>${m.active ? "Active" : "Suspended. They cannot sign in."}</p>
       <${Btn} danger=${m.active} enabled=${free()} onClick=${() => V.setActive(id, !m.active)}>${m.active ? "Suspend this account" : "Make active again"}<//><//>
+    ${vm.isCeo && html`<${Section} title="Change role">
+      <p>Move this person between the three roles. A General Manager can add and manage staff, like you.</p>
+      <${Radios} legend="New role" options=${[["CASHIER", "Cashier"], ["MANAGER", "Production Manager"], ["CEO", "General Manager"]]} value=${newRole} onChange=${setNewRole} />
+      ${newRole === "CASHIER" && html`<${Radios} legend="Reports to which production manager" options=${managers.map((mm) => [mm.id, mm.name])} value=${mgr} onChange=${setMgr} />`}
+      <${Btn} enabled=${free() && newRole && newRole !== m.role && (newRole !== "CASHIER" || mgr)}
+        onClick=${() => V.changeRole(id, newRole, newRole === "CASHIER" ? mgr : null)}>Change to ${roleLabel(newRole || m.role)}<//><//>`}
     <${Section} title="Set a new password">
       <p>They are signed out everywhere and must use the new password. Tell them in person.</p>
       <${Field} label="New password (10 or more characters)" type=${show ? "text" : "password"} value=${password} onInput=${setPassword} autocomplete="new-password" />
@@ -841,7 +850,11 @@ function Flocks() {
     <${Grid}>${vm.flocks.map((f) => html`<${Card} key=${f.id} title=${`${f.name}: ${f.birds} birds${f.active ? "" : ". Closed."}`}>
       <p>Placed ${f.placed_date}.${f.breed ? ` Breed: ${f.breed}.` : ""}</p>
       <${Btn} secondary onClick=${() => V.go("FlockFeed", { id: f.id })}>Feed & efficiency<//>
+      <${Btn} secondary onClick=${() => V.go("FlockHealth", { id: f.id })}>Vaccines & health<//>
+      <${Btn} secondary onClick=${() => V.go("FlockWeight", { id: f.id })}>Weight & growth<//>
+      <${Btn} secondary onClick=${() => V.go("FlockProfit", { id: f.id })}>Profit<//>
       ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
+    ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("FlockPrices")}>Set egg & bird prices (for profit)<//><//>`}
     ${live.length > 0 && html`<p class="total">Total live birds: ${live.reduce((n, f) => n + f.birds, 0)}</p>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
       <${Field} label="Name, for example House 1" ...${bind("name")} /><${Field} label="Breed (optional)" ...${bind("breed")} />
@@ -908,7 +921,7 @@ function RecordFlocks() {
 
 function FlockFeed({ id }) {
   useLoad(() => V.loadFlockFeed(id), [id]);
-  const [v, bind, , set] = useForm({ kg: "", date: today(), note: "" });
+  const [v, bind, , set] = useForm({ kg: "", cost: "", date: today(), note: "" });
   const f = vm.flockFeed?.flock?.id === id ? vm.flockFeed : null;
   if (!f) return html`<${Page} title="Feed"><p>Loading...</p><//>`;
   return html`<${Page} title=${`Feed: ${f.flock.name}`}>
@@ -917,23 +930,122 @@ function FlockFeed({ id }) {
       <${Section} title="Efficiency so far">
         <${KeyValue} rows=${[
           ["Total feed (kg)", f.total_kg],
+          ["Total feed cost (GHS)", f.total_cost],
           ["Birds on hand", String(f.birds)],
           ["Feed per bird (kg)", f.kg_per_bird || "—"],
-          ["Eggs recorded (crates)", f.eggs_crates],
           ["Feed per crate of eggs (kg)", f.kg_per_crate || "not enough egg records yet"],
+          ["Feed per kg of weight gain", f.kg_per_kg_gain || "needs weight records"],
         ]} />
-        <p>Feed per crate of eggs is the feed-conversion ratio for layers: the lower it is, the better the flock turns feed into eggs.</p><//>
+        <p>Feed per crate of eggs is the feed-conversion ratio for layers; feed per kg of gain is the one for broilers. Lower is better.</p><//>
       <${Section} title="Record feed given">
         <${Field} label="Feed given (kg)" mode="decimal" ...${bind("kg")} />
+        <${Field} label="Cost (GHS, optional)" mode="decimal" ...${bind("cost")} />
         <${Field} label="Date (year-month-day)" ...${bind("date")} />
         <${Field} label="Note (optional), for example the feed type" ...${bind("note")} />
         <${Btn} enabled=${free() && amount(v.kg) > 0 && isDate(v.date)}
-          onClick=${async () => { if (await V.recordFeed(id, v.kg, v.date, v.note)) set({ kg: "", note: "" }); }}>Record feed<//><//>
+          onClick=${async () => { if (await V.recordFeed(id, v.kg, v.cost, v.date, v.note)) set({ kg: "", cost: "", note: "" }); }}>Record feed<//><//>
     <//>
     <h2>Recent feed</h2>
     ${f.entries.length === 0 && html`<p>No feed recorded yet.</p>`}
-    <ul class="plain">${f.entries.map((e) => html`<li key=${e.id}>${e.record_date}: ${e.kg} kg${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
+    <ul class="plain">${f.entries.map((e) => html`<li key=${e.id}>${e.record_date}: ${e.kg} kg${amount(e.cost) > 0 ? `, GHS ${e.cost}` : ""}${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
     <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
+function FlockHealth({ id }) {
+  useLoad(() => V.loadFlockHealth(id), [id]);
+  const [v, bind, , set] = useForm({ kind: "VACCINE", name: "", cost: "", date: today(), next_due: "", note: "" });
+  const f = vm.flockHealth?.flock?.id === id ? vm.flockHealth : null;
+  if (!f) return html`<${Page} title="Health"><p>Loading...</p><//>`;
+  const kinds = [["VACCINE", "Vaccine"], ["TREATMENT", "Treatment / medicine"], ["CHECK", "Check-up"], ["OTHER", "Other"]];
+  const kindLabel = (k) => (kinds.find((x) => x[0] === k) || ["", k])[1];
+  return html`<${Page} title=${`Vaccines & health: ${f.flock.name}`}>
+    <p>Vaccinations, treatments and health checks for this flock. Set a next-due date for a vaccine and it is flagged when due.</p>
+    <${Grid}>
+      <${Section} title="Record a vaccine or treatment">
+        <${Radios} legend="What kind" options=${kinds} value=${v.kind} onChange=${(k) => set({ kind: k })} />
+        <${Field} label="Name (vaccine or medicine)" ...${bind("name")} />
+        <${Field} label="Cost (GHS, optional)" mode="decimal" ...${bind("cost")} />
+        <${Field} label="Date (year-month-day)" ...${bind("date")} />
+        <${Field} label="Next due (year-month-day, optional)" ...${bind("next_due")} />
+        <${Field} label="Note (optional)" ...${bind("note")} />
+        <${Btn} enabled=${free() && isDate(v.date) && ((v.kind !== "VACCINE" && v.kind !== "TREATMENT") || v.name.trim())}
+          onClick=${async () => { if (await V.recordHealth(id, { kind: v.kind, name: v.name.trim(), cost: v.cost.trim(), record_date: v.date.trim(), next_due: v.next_due.trim(), note: v.note.trim() })) set({ name: "", cost: "", next_due: "", note: "" }); }}>Save record<//><//>
+    <//>
+    <h2>History</h2>
+    ${f.events.length === 0 && html`<p>Nothing recorded yet.</p>`}
+    <ul class="plain">${f.events.map((e) => html`<li key=${e.id}>${e.record_date}: ${kindLabel(e.kind)}${e.name ? ` — ${e.name}` : ""}${amount(e.cost) > 0 ? `, GHS ${e.cost}` : ""}${e.next_due ? `. Next due ${e.next_due}${e.due_soon ? " (due now)" : ""}` : ""}${e.note ? `. ${e.note}` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
+function FlockWeight({ id }) {
+  useLoad(() => V.loadFlockWeight(id), [id]);
+  const [v, bind, , set] = useForm({ grams: "", sample: "", date: today(), note: "" });
+  const f = vm.flockWeight?.flock?.id === id ? vm.flockWeight : null;
+  if (!f) return html`<${Page} title="Weight"><p>Loading...</p><//>`;
+  return html`<${Page} title=${`Weight & growth: ${f.flock.name}`}>
+    <p>Average bird weight over time. Record the average of a few weighed birds; the growth is worked out for you.</p>
+    <${Grid}>
+      <${Section} title="Growth so far">
+        <${KeyValue} rows=${[
+          ["Latest average (kg)", f.latest_kg || "—"],
+          ["First record (kg)", f.first_kg || "—"],
+          ["Total gain (kg)", f.gain_kg || "—"],
+          ["Daily gain (g/day)", f.daily_gain_g || "needs two records"],
+        ]} /><//>
+      <${Section} title="Record a weighing">
+        <${Field} label="Average weight (grams)" mode="numeric" ...${bind("grams")} />
+        <${Field} label="Birds weighed (optional)" mode="numeric" ...${bind("sample")} />
+        <${Field} label="Date (year-month-day)" ...${bind("date")} />
+        <${Field} label="Note (optional)" ...${bind("note")} />
+        <${Btn} enabled=${free() && Number(v.grams) > 0 && isDate(v.date)}
+          onClick=${async () => { if (await V.recordWeight(id, v.grams, v.sample, v.date, v.note)) set({ grams: "", sample: "", note: "" }); }}>Record weight<//><//>
+    <//>
+    <h2>Recent weighings</h2>
+    ${f.entries.length === 0 && html`<p>No weights recorded yet.</p>`}
+    <ul class="plain">${f.entries.map((e) => html`<li key=${e.id}>${e.record_date}: ${e.kg} kg${e.sample > 1 ? ` (${e.sample} birds)` : ""}${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
+function FlockProfit({ id }) {
+  useLoad(() => V.loadFlockProfit(id), [id]);
+  const f = vm.flockProfit?.flock?.id === id ? vm.flockProfit : null;
+  if (!f) return html`<${Page} title="Profit"><p>Loading...</p><//>`;
+  return html`<${Page} title=${`Profit: ${f.flock.name}`}>
+    <p>Money in from eggs produced and birds sold (at the prices you set), minus the feed and health costs recorded for this flock.</p>
+    <${Grid}>
+      <${Section} title="Money in">
+        <${KeyValue} rows=${[
+          [`Eggs (${f.eggs_crates} crates x GHS ${f.egg_price})`, `GHS ${f.egg_revenue}`],
+          [`Birds sold (${f.birds_sold} x GHS ${f.bird_price})`, `GHS ${f.bird_revenue}`],
+          ["Total money in", `GHS ${f.revenue}`],
+        ]} /><//>
+      <${Section} title="Money out">
+        <${KeyValue} rows=${[
+          ["Feed cost", `GHS ${f.feed_cost}`],
+          ["Health cost", `GHS ${f.health_cost}`],
+          ["Total money out", `GHS ${f.costs}`],
+        ]} /><//>
+    <//>
+    <p class="total">Profit so far: GHS ${f.profit}</p>
+    ${amount(f.egg_price) === 0 && amount(f.bird_price) === 0 && html`<p>Set the egg and bird prices on the Birds page so the money-in figures are filled in.</p>`}
+    <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
+function FlockPrices() {
+  useLoad(V.loadFlockPrices);
+  const [v, bind, clear] = useForm({ egg: "", bird: "" });
+  const p = vm.flockPrices;
+  if (!p) return html`<${Page} title="Egg & bird prices"><p>Loading...</p><//>`;
+  return html`<${Page} title="Egg & bird prices"><${Grid}>
+    <${Section} title="Where things stand">
+      <p>Egg crate price: GHS ${p.egg_crate_price}</p>
+      <p>Bird price: GHS ${p.bird_price}</p><//>
+    <${Section} title="Change the prices">
+      <p>These value the eggs produced and the birds sold when working out each flock's profit. Leave a box empty to keep what is saved.</p>
+      <${Field} label="Egg crate price (GHS)" mode="decimal" ...${bind("egg")} />
+      <${Field} label="Bird price (GHS)" mode="decimal" ...${bind("bird")} />
+      <${Btn} enabled=${free() && (v.egg.trim() || v.bird.trim())} onClick=${async () => { if (await V.saveFlockPrices(v.egg, v.bird)) clear(); }}>Save<//><//>
+  <//><//>`;
 }
 
 // ------------------------------------------------------------------ locked and starting
@@ -963,5 +1075,5 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
-  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed,
+  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };

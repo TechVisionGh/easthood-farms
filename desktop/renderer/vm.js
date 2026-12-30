@@ -4,7 +4,8 @@ import { two, amount } from "./format.js";
 const EMPTY = {
   me: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
-  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null, emailStatus: null,
+  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
+  flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
 };
 
 export const vm = {
@@ -440,8 +441,31 @@ export const rejectFlock = (id, note) => guarded(async () => {
   say("Rejected. The manager can see your reason.");
 });
 export const loadFlockFeed = (id) => guarded(async () => set({ flockFeed: await get(`flocks/${id}/feed`) }));
-export const recordFeed = (id, kg, date, note) => guarded(async () => {
-  await post(`flocks/${id}/feed`, { kg: kg.trim(), record_date: date.trim(), note: note.trim() });
+export const recordFeed = (id, kg, cost, date, note) => guarded(async () => {
+  await post(`flocks/${id}/feed`, { kg: kg.trim(), cost: cost.trim(), record_date: date.trim(), note: note.trim() });
   set({ flockFeed: await get(`flocks/${id}/feed`) });
   say("Feed recorded.");
+});
+export const loadFlockHealth = (id) => guarded(async () => set({ flockHealth: await get(`flocks/${id}/health`) }));
+export const recordHealth = (id, b) => guarded(async () => {
+  await post(`flocks/${id}/health`, b);
+  set({ flockHealth: await get(`flocks/${id}/health`) });
+  say("Health record saved.");
+});
+export const loadFlockWeight = (id) => guarded(async () => set({ flockWeight: await get(`flocks/${id}/weight`) }));
+export const recordWeight = (id, grams, sample, date, note) => guarded(async () => {
+  await post(`flocks/${id}/weight`, { grams: grams.trim(), sample: sample.trim(), record_date: date.trim(), note: note.trim() });
+  set({ flockWeight: await get(`flocks/${id}/weight`) });
+  say("Weight recorded.");
+});
+export const loadFlockProfit = (id) => guarded(async () => set({ flockProfit: await get(`flocks/${id}/profit`) }));
+export const loadFlockPrices = () => guarded(async () => set({ flockPrices: await get("settings/flock-prices") }));
+export const saveFlockPrices = (egg, bird) => guarded(async () => {
+  set({ flockPrices: await post("settings/flock-prices", { egg_crate_price: egg.trim(), bird_price: bird.trim() }) });
+  say("Saved. Per-flock profit now uses these prices.");
+});
+export const changeRole = (id, role, reportsTo = null) => guarded(async () => {
+  await post(`staff/${id}/role`, { role, ...(role === "CASHIER" ? { reports_to: reportsTo } : {}) });
+  set({ team: (await get("team")).team });
+  say("Role changed.");
 });
