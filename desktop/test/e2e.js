@@ -92,7 +92,7 @@ async function main() {
   });
 
   await step("CEO: team accounts", async () => {
-    for (const [role, name, username] of [["manager", "Kwame Boateng", "kwame"], ["cashier", "Ama Mensah", "ama"]]) {
+    for (const [role, name, username] of [["production manager", "Kwame Boateng", "kwame"], ["cashier", "Ama Mensah", "ama"]]) {
       await menu("Team and accounts");
       await click(`Add a ${role}`);
       await fill("Full name", name);

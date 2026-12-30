@@ -492,8 +492,9 @@ export function createApp() {
     const role = String(b.role ?? "CASHIER");
     if (!USERNAME_RE.test(username)) throw new BadRequest("Username must be 3 to 150 characters: letters, digits and . _ @ + -");
     checkNewPassword(password, username);
-    // A developer can also create the CEO; a CEO can create managers and cashiers.
-    const allowed = req.user.role === "DEVELOPER" ? ["CEO", "MANAGER", "CASHIER"] : ["MANAGER", "CASHIER"];
+    // A General Manager (CEO) or the Owner (developer) can create any of the three roles, including
+    // another General Manager, so the business can run independently.
+    const allowed = ["CEO", "MANAGER", "CASHIER"];
     if (!allowed.includes(role)) throw new BadRequest(`Role must be one of: ${allowed.join(", ")}.`);
     let reportsTo = null;
     if (role === "CASHIER") {

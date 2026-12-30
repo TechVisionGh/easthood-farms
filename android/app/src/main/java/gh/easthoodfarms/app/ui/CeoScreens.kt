@@ -109,7 +109,7 @@ fun TeamScreen(vm: AppViewModel) {
     val isCeo = vm.me?.isCeoLike == true
     ScreenScaffold("Team and accounts", vm) {
         if (isCeo) {
-            if (vm.me?.role == "DEVELOPER") BigButton("Add a general manager") { vm.go(Screen.AddPerson("CEO")) }
+            BigButton("Add a general manager") { vm.go(Screen.AddPerson("CEO")) }
             BigButton("Add a production manager") { vm.go(Screen.AddPerson("MANAGER")) }
             BigButton("Add a cashier", secondary = true) { vm.go(Screen.AddPerson("CASHIER")) }
         } else {

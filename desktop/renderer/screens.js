@@ -415,8 +415,8 @@ function Team() {
   useLoad(V.loadTeam);
   return html`<${Page} title="Team and accounts">
     ${vm.isCeo ? html`<${Actions}>
-        ${vm.isDeveloper && html`<${Btn} onClick=${() => V.go("AddPerson", { role: "CEO" })}>Add a general manager<//>`}
-        <${Btn} secondary=${vm.isDeveloper} onClick=${() => V.go("AddPerson", { role: "MANAGER" })}>Add a production manager<//>
+        <${Btn} onClick=${() => V.go("AddPerson", { role: "CEO" })}>Add a general manager<//>
+        <${Btn} secondary onClick=${() => V.go("AddPerson", { role: "MANAGER" })}>Add a production manager<//>
         <${Btn} secondary onClick=${() => V.go("AddPerson", { role: "CASHIER" })}>Add a cashier<//><//>`
       : html`<p>Only the CEO can add managers and cashiers. Ask the CEO if someone new needs an account.</p>`}
     ${vm.team.length === 0 && free() && html`<p>Nobody has been added yet.</p>`}
@@ -463,7 +463,7 @@ function AddPerson({ role }) {
     ${cashier && html`<${Section} title="Who does this cashier report to?">
       ${managers.length === 0 && free() && html`<p>Add a production manager first. Every cashier reports to one.</p>`}
       <${Radios} legend="Production manager" hideLegend options=${managers.map((m) => [m.id, m.name])} value=${manager} onChange=${setManager} /><//>`}<//>
-    ${!ready && html`<p>Fill in the name, a username of 3 or more characters and a password of 10 or more${cashier ? ", and choose the manager" : ""}.</p>`}
+    ${!ready && html`<p>Fill in the name, a username of 3 or more characters and a password of 10 or more${cashier ? ", and choose the production manager" : ""}.</p>`}
     <${Actions}><${Btn} enabled=${free() && ready} onClick=${() => V.createStaff({
       role, password: v.password, full_name: v.full_name.trim(), username: v.username.trim(), phone: v.phone.trim(), branch: v.branch.trim(),
       ...(cashier ? { reports_to: manager } : {}),
