@@ -111,7 +111,7 @@ fun CreditDetailScreen(vm: AppViewModel, id: Long) {
 
 @Composable
 fun ExpensesScreen(vm: AppViewModel) {
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     val today = java.time.LocalDate.now()
     var from by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toString()) }
     var to by rememberSaveable { mutableStateOf(today.toString()) }

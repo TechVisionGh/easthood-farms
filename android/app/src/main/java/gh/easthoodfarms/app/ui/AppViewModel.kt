@@ -135,17 +135,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var locked by mutableStateOf(false)
         private set
+    var hasPin by mutableStateOf(AppPin.has(app))
+        private set
     /** True while a saved sign-in is being checked at start-up, so the sign-in screen is not shown by mistake. */
     var starting by mutableStateOf(false)
         private set
     private var leftAt = 0L
     private var lastPending = 0
 
+    /** Something to unlock with: the phone's fingerprint/screen lock, or an in-app PIN. */
+    private fun canLock() = try { AppLock.available(app) || hasPin } catch (_: Throwable) { hasPin }
+
     fun turnLock(on: Boolean) {
         lockEnabled = on
         app.getSharedPreferences("ef_ui", android.content.Context.MODE_PRIVATE).edit().putBoolean("app_lock", on).apply()
         if (!on) locked = false
-        message = if (on) "Fingerprint lock is on." else "Fingerprint lock is off."
+        message = if (on) "App lock is on." else "App lock is off."
+    }
+
+    fun setPin(pin: String) {
+        val digits = pin.trim()
+        if (!Regex("^\\d{4,8}$").matches(digits)) { message = "The PIN must be 4 to 8 digits."; return }
+        AppPin.set(app, digits)
+        hasPin = true
+        turnLock(true)
+        message = "App PIN set. The app will ask for it when it locks."
+    }
+
+    fun clearPin() {
+        AppPin.clear(app)
+        hasPin = false
+        message = "App PIN removed."
     }
 
     fun unlock() { locked = false }
@@ -154,7 +174,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Locks again when the app was away for a short while (long enough to be put in a pocket). */
     fun lockIfAway() {
         if (!lockEnabled || app.tokens.token == null || leftAt == 0L) return
-        if (android.os.SystemClock.elapsedRealtime() - leftAt > 45_000 && AppLock.available(app)) locked = true
+        if (android.os.SystemClock.elapsedRealtime() - leftAt > 45_000 && canLock()) locked = true
     }
 
     /** Checked every minute while the app is open. Raises a message (and a buzz) when new work is waiting. */
@@ -163,7 +183,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (locked || busy) return
         try {
             when (m.role) {
-                "CEO" -> {
+                "CEO", "DEVELOPER" -> {
                     val n = api.stockRequests().count { it.status == "PENDING" } + api.flockRequests().count { it.status == "PENDING" }
                     if (n > lastPending) message = if (n == 1) "1 record is waiting for your approval." else "$n records are waiting for your approval."
                     lastPending = n
@@ -259,7 +279,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 message = "The app closed unexpectedly last time. Technical note: ${crash.lineSequence().firstOrNull().orEmpty().take(160)}"
             }
         }
-        locked = try { lockEnabled && app.tokens.token != null && AppLock.available(app) } catch (_: Throwable) { false }
+        locked = try { lockEnabled && app.tokens.token != null && canLock() } catch (_: Throwable) { false }
         checkForUpdate()
     }
 
@@ -564,8 +584,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadEmail() = guarded { emailStatus = api.emailSettings() }
 
-    fun saveEmail(apiKey: String, sender: String, ceoEmail: String) = guarded {
-        emailStatus = api.saveEmail(apiKey.trim(), sender.trim(), ceoEmail.trim())
+    fun saveEmail(
+        apiKey: String, sender: String, ceoEmail: String, gmailUser: String = "", gmailAppPassword: String = "",
+    ) = guarded {
+        emailStatus = api.saveEmail(apiKey.trim(), sender.trim(), ceoEmail.trim(), gmailUser.trim(), gmailAppPassword.trim())
         message = "Saved. Now press Send a test email."
     }
 

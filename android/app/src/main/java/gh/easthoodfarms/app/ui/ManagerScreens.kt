@@ -46,7 +46,7 @@ fun StaffListScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadStaff() }
     val pendingKyc = vm.staff.count { it.kycStatus == "PENDING" }
 
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     ScreenScaffold(if (isCeo) "CEO home" else "Cashiers", vm, showBack = false) {
         if (!isCeo) MyShiftSection(vm)
         Section("Manage") {

@@ -94,7 +94,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val me = app.api.me()
             val prefs = Alerts.prefs(app)
             when (me.role) {
-                "CEO" -> {
+                "CEO", "DEVELOPER" -> {
                     val n = app.api.stockRequests().count { it.status == "PENDING" } +
                         app.api.flockRequests().count { it.status == "PENDING" }
                     val last = prefs.getInt("pending", 0)

@@ -105,6 +105,8 @@ private fun RequestCard(vm: AppViewModel, r: gh.easthoodfarms.app.data.ResetRequ
 fun EmailSetupScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadEmail() }
     val current = vm.emailStatus
+    var gmailUser by rememberSaveable { mutableStateOf("") }
+    var gmailPass by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
     var sender by rememberSaveable { mutableStateOf("") }
     var mine by rememberSaveable { mutableStateOf("") }
@@ -113,22 +115,29 @@ fun EmailSetupScreen(vm: AppViewModel) {
     ScreenScaffold("Email setup", vm) {
         if (current == null) { Text("Loading..."); return@ScreenScaffold }
         Section("Where things stand") {
-            Text("Brevo key: ${current.keyLabel}")
-            Text("Sender address: ${current.sender.ifBlank { "not set" }}")
+            Text("Gmail sender: " + current.gmailUser.ifBlank { "not set" } + if (current.gmailReady) " (ready)" else "")
             Text("Your email for reset codes: ${current.ceoEmail.ifBlank { "not set" }}")
         }
-        Section("Enter your details") {
+        Section("Gmail (recommended, about 500 emails a day)") {
             Text(
-                "Make a free Brevo account, verify the sender address there, and create an API key (it starts with xkeysib-). " +
-                    "Leave a box empty to keep what is saved.",
+                "On the Gmail account: turn on 2-Step Verification, then Google Account, Security, App passwords, " +
+                    "create one for Mail, and paste the 16 letters below. Leave a box empty to keep what is saved.",
             )
-            Field("Brevo API key", key, { key = it }, password = !show)
-            Field("Sender address (verified in Brevo)", sender, { sender = it }, KeyboardType.Email)
+            Field("Gmail address that sends", gmailUser, { gmailUser = it }, KeyboardType.Email)
+            Field("Google app password (16 letters)", gmailPass, { gmailPass = it }, password = !show)
             Field("Your email, where reset codes arrive", mine, { mine = it }, KeyboardType.Email)
             ShowToggle(show) { show = it }
-            BigButton("Save", enabled = !vm.busy && (key.isNotBlank() || sender.isNotBlank() || mine.isNotBlank())) {
-                vm.saveEmail(key, sender, mine)
-                key = ""; sender = ""; mine = ""
+        }
+        Section("Or use Brevo instead") {
+            Text("Brevo key: ${current.keyLabel}. Sender address: ${current.sender.ifBlank { "not set" }}.")
+            Field("Brevo API key", key, { key = it }, password = !show)
+            Field("Sender address (verified in Brevo)", sender, { sender = it }, KeyboardType.Email)
+        }
+        Section("Save") {
+            val filled = gmailUser.isNotBlank() || gmailPass.isNotBlank() || key.isNotBlank() || sender.isNotBlank() || mine.isNotBlank()
+            BigButton("Save", enabled = !vm.busy && filled) {
+                vm.saveEmail(key, sender, mine, gmailUser, gmailPass)
+                gmailUser = ""; gmailPass = ""; key = ""; sender = ""; mine = ""
             }
             BigButton("Send a test email", secondary = true, enabled = !vm.busy) { vm.testEmail() }
         }

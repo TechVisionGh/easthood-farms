@@ -30,6 +30,8 @@ data class Me(
     val policy: Policy,
 ) {
     val isCashier get() = role == "CASHIER"
+    // The owner (DEVELOPER) signs in through the CEO option and has every CEO power in the app.
+    val isCeoLike get() = role == "CEO" || role == "DEVELOPER"
 }
 
 fun JSONObject.toMe(): Me {
@@ -249,7 +251,10 @@ fun JSONObject.toResetRequest(): ResetRequest = ResetRequest(
     role = getString("role"), requestedAt = optString("requested_at", ""),
 )
 
-data class EmailStatus(val keySet: Boolean, val keyUnreadable: Boolean, val keyHint: String, val sender: String, val ceoEmail: String) {
+data class EmailStatus(
+    val keySet: Boolean, val keyUnreadable: Boolean, val keyHint: String, val sender: String, val ceoEmail: String,
+    val gmailUser: String = "", val gmailReady: Boolean = false,
+) {
     val keyLabel: String
         get() = when {
             keyUnreadable -> "saved but unreadable, please enter it again"
@@ -263,6 +268,7 @@ fun JSONObject.toEmailStatus(): EmailStatus {
     return EmailStatus(
         keySet = k.getBoolean("set"), keyUnreadable = k.optBoolean("unreadable", false), keyHint = k.optString("hint", ""),
         sender = optString("sender", ""), ceoEmail = optString("ceo_email", ""),
+        gmailUser = optString("gmail_user", ""), gmailReady = optBoolean("gmail_ready", false),
     )
 }
 

@@ -106,7 +106,7 @@ fun PaymentsSetupScreen(vm: AppViewModel) {
 @Composable
 fun TeamScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadTeam() }
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     ScreenScaffold("Team and accounts", vm) {
         if (isCeo) BigButton("Add a manager") { vm.go(Screen.AddPerson("MANAGER")) }
         if (isCeo) BigButton("Add a cashier", secondary = true) { vm.go(Screen.AddPerson("CASHIER")) }
@@ -156,7 +156,7 @@ fun TeamMemberScreen(vm: AppViewModel, id: Long) {
 @Composable
 fun AddPersonScreen(vm: AppViewModel, role: String) {
     LaunchedEffect(Unit) { vm.loadTeam() }
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     val needsManager = role == "CASHIER" && isCeo
     val managers = vm.team.filter { it.role == "MANAGER" && it.active }
     var name by rememberSaveable { mutableStateOf("") }

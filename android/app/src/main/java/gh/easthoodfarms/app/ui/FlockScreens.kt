@@ -27,7 +27,7 @@ import org.json.JSONObject
 @Composable
 fun FlocksScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadFlocks() }
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     val waiting = vm.flockRequests.filter { it.status == "PENDING" }
     val history = vm.flockRequests.filter { it.status != "PENDING" }
     var name by rememberSaveable { mutableStateOf("") }
@@ -137,7 +137,7 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
 
 @Composable
 fun RecordFlocksScreen(vm: AppViewModel) {
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     var deaths by remember { mutableStateOf(mapOf<Long, String>()) }

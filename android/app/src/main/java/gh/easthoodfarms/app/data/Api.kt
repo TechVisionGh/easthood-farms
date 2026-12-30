@@ -246,9 +246,14 @@ class Api(
 
     suspend fun emailSettings(): EmailStatus = call("GET", "settings/email").toEmailStatus()
 
-    suspend fun saveEmail(apiKey: String, sender: String, ceoEmail: String): EmailStatus =
-        call("POST", "settings/email", JSONObject().put("api_key", apiKey).put("sender", sender).put("ceo_email", ceoEmail))
-            .toEmailStatus()
+    suspend fun saveEmail(
+        apiKey: String, sender: String, ceoEmail: String, gmailUser: String, gmailAppPassword: String,
+    ): EmailStatus =
+        call(
+            "POST", "settings/email",
+            JSONObject().put("api_key", apiKey).put("sender", sender).put("ceo_email", ceoEmail)
+                .put("gmail_user", gmailUser).put("gmail_app_password", gmailAppPassword),
+        ).toEmailStatus()
 
     suspend fun testEmail(): Pair<Boolean, String> {
         val r = call("POST", "settings/email/test")

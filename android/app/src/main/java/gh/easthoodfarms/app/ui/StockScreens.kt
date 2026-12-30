@@ -33,7 +33,7 @@ import gh.easthoodfarms.app.data.StockRequest
 @Composable
 fun StockScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadStock() }
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     val waiting = vm.stockRequests.filter { it.status == "PENDING" }
     val history = vm.stockRequests.filter { it.status != "PENDING" }
 
@@ -106,7 +106,7 @@ private fun RequestCard(vm: AppViewModel, r: StockRequest, isCeo: Boolean) {
 
 @Composable
 fun RecordStockScreen(vm: AppViewModel) {
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
     var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     var got by remember { mutableStateOf(mapOf<Long, String>()) }
@@ -238,7 +238,7 @@ fun ReportsScreen(vm: AppViewModel) {
     val today = java.time.LocalDate.now().toString()
     var from by rememberSaveable { mutableStateOf(today) }
     var to by rememberSaveable { mutableStateOf(today) }
-    val isCeo = vm.me?.role == "CEO"
+    val isCeo = vm.me?.isCeoLike == true
 
     ScreenScaffold("Reports", vm) {
         Text(
