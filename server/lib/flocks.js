@@ -1,0 +1,207 @@
+// Birds on the farm. A flock starts with a placement (CEO). Every later change (deaths, culls, sales,
+// additions) is a manager's request the CEO approves. Birds on hand = the sum of the ledger, so the
+// opening count for any day is worked out, never typed. Ported to MySQL (integer sums are cast to SIGNED
+// so they come back as numbers, not decimal strings).
+import { audit } from "./audit.js";
+import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.js";
+import { fmt, parseCents } from "./money.js";
+import { entryDate } from "./stock.js";
+
+const MAX_BIRDS = 5_000_000;
+
+function count(v, what) {
+  if (v === undefined || v === null || String(v).trim() === "") return 0;
+  const s = String(v).trim();
+  if (!/^\d{1,7}$/.test(s)) throw new BadRequest(`${what} must be a whole number, like 12.`);
+  const n = Number(s);
+  if (n > MAX_BIRDS) throw new BadRequest(`${what} is too large.`);
+  return n;
+}
+
+const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
+const canApproveAll = (role) => role === "CEO" || role === "DEVELOPER";
+
+export async function birdsOnHand(q, flockId) {
+  const [r] = await q`select cast(coalesce(sum(delta), 0) as signed) as n from farm.flock_movements where flock_id = ${flockId}`;
+  return Number(r.n);
+}
+
+export async function listFlocks(q) {
+  const rows = await q`
+    select f.*, cast(coalesce((select sum(delta) from farm.flock_movements m where m.flock_id = f.id), 0) as signed) as birds
+    from farm.flocks f order by f.is_active desc, f.name`;
+  return rows.map((f) => ({ id: f.id, name: f.name, breed: f.breed, placed_date: isoDay(f.placed_date), active: f.is_active, birds: Number(f.birds) }));
+}
+
+export async function createFlock(q, ceo, b, ctx) {
+  const name = String(b.name ?? "").trim();
+  if (name.length < 2 || name.length > 60) throw new BadRequest("Give the flock a name of 2 to 60 characters, for example House 1.");
+  const birds = count(b.birds, "The number of birds");
+  if (birds < 1) throw new BadRequest("Enter how many birds were placed.");
+  const placed = String(b.placed_date ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(placed) || Number.isNaN(new Date(`${placed}T00:00:00Z`).getTime())) throw new BadRequest("The date placed must look like 2026-10-22.");
+  if (placed > today) throw new BadRequest("The date placed cannot be in the future.");
+  try {
+    return await q.begin(async (t) => {
+      const [f] = await t`insert into farm.flocks (name, breed, placed_date, created_by)
+        values (${name}, ${String(b.breed ?? "").trim().slice(0, 60)}, ${placed}, ${ceo.id}) returning id`;
+      await t`insert into farm.flock_movements (flock_id, delta, reason, effective_date, actor_id)
+        values (${f.id}, ${birds}, 'PLACED', ${placed}, ${ceo.id})`;
+      await audit(t, ceo.id, "flock.created", { targetType: "Flock", targetId: f.id, detail: { name, birds }, ctx });
+      return f.id;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new RuleError("A flock with that name already exists.");
+    throw e;
+  }
+}
+
+export async function updateFlock(q, ceo, id, b, ctx) {
+  const [f] = await q`select * from farm.flocks where id = ${id}`;
+  if (!f) throw new NotFound();
+  const name = b.name === undefined ? f.name : String(b.name).trim();
+  if (name.length < 2 || name.length > 60) throw new BadRequest("Give the flock a name of 2 to 60 characters.");
+  const breed = b.breed === undefined ? f.breed : String(b.breed).trim().slice(0, 60);
+  const active = b.active === undefined ? f.is_active : b.active === true;
+  try {
+    await q`update farm.flocks set name = ${name}, breed = ${breed}, is_active = ${active} where id = ${id}`;
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new RuleError("A flock with that name already exists.");
+    throw e;
+  }
+  await audit(q, ceo.id, "flock.updated", { targetType: "Flock", targetId: id, detail: { active }, ctx });
+}
+
+export async function flockDaily(q, dateInput) {
+  const today = new Date().toISOString().slice(0, 10);
+  const date = String(dateInput ?? "").trim() || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest("Dates must look like 2026-10-22.");
+  const rows = await q`
+    select f.id, f.name, f.breed,
+      cast(coalesce(sum(case when m.effective_date < ${date} then m.delta else 0 end), 0) as signed) as opening,
+      cast(coalesce(-sum(case when m.effective_date = ${date} and m.reason = 'DEATH' then m.delta else 0 end), 0) as signed) as deaths,
+      cast(coalesce(-sum(case when m.effective_date = ${date} and m.reason = 'CULL' then m.delta else 0 end), 0) as signed) as culled,
+      cast(coalesce(-sum(case when m.effective_date = ${date} and m.reason = 'SOLD' then m.delta else 0 end), 0) as signed) as sold,
+      cast(coalesce(sum(case when m.effective_date = ${date} and m.reason in ('ADDED', 'PLACED') then m.delta else 0 end), 0) as signed) as added,
+      cast(coalesce(sum(case when m.effective_date <= ${date} then m.delta else 0 end), 0) as signed) as closing
+    from farm.flocks f left join farm.flock_movements m on m.flock_id = f.id
+    where f.is_active = 1 and f.placed_date <= ${date} group by f.id order by f.name`;
+  const eggs = await q`select flock_id, sum(eggs) as n from farm.flock_requests where status = 'APPROVED' and record_date = ${date} group by flock_id`;
+  const waiting = await q`select flock_id from farm.flock_requests where status = 'PENDING' and record_date = ${date}`;
+  return rows.map((r) => {
+    const opening = Number(r.opening), deaths = Number(r.deaths), culled = Number(r.culled), sold = Number(r.sold), added = Number(r.added), closing = Number(r.closing);
+    const e = parseCents(eggs.find((x) => x.flock_id === r.id)?.n ?? "0") ?? 0;
+    const alive = closing > 0 ? closing : 0;
+    const rate = alive > 0 && e > 0 ? Math.round((e / 100 / alive) * 1000) / 10 : null;
+    const base = opening + added;
+    const mortality = base > 0 && deaths > 0 ? Math.round((deaths / base) * 1000) / 10 : 0;
+    return {
+      id: r.id, name: r.name, breed: r.breed, date,
+      opening, deaths, culled, sold, added, closing,
+      eggs: fmt(e), laying_rate: rate === null ? "" : String(rate), mortality: String(mortality),
+      waiting: waiting.some((w) => w.flock_id === r.id),
+    };
+  });
+}
+
+function flockRequestJson(r) {
+  return {
+    id: r.id, flock_id: r.flock_id, flock: r.flock, record_date: isoDay(r.record_date),
+    deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: fmt(parseCents(r.eggs) ?? 0),
+    cause: r.cause, note: r.note, status: r.status, submitted_by: r.submitter,
+    submitted_at: new Date(r.submitted_at).toISOString(), decided_by: r.decider ?? null,
+    decided_at: r.decided_at ? new Date(r.decided_at).toISOString() : null, decision_note: r.decision_note,
+  };
+}
+
+export async function listFlockRequests(q, user) {
+  const all = canApproveAll(user.role);
+  const rows = await q`
+    select r.*, f.name as flock, s.username as submitter, d.username as decider
+    from farm.flock_requests r join farm.flocks f on f.id = r.flock_id
+    join farm.employees s on s.id = r.submitted_by left join farm.employees d on d.id = r.decided_by
+    where (${all} or r.submitted_by = ${user.id}) and (r.status = 'PENDING' or r.decided_at > now() - interval 30 day)
+    order by (r.status = 'PENDING') desc, r.submitted_at desc limit 200`;
+  return rows.map(flockRequestJson);
+}
+
+export async function submitFlockRecord(q, user, b, ctx) {
+  if (!Array.isArray(b.lines)) throw new BadRequest("Send the lines of the flock record.");
+  const date = entryDate(b.date);
+  const note = String(b.note ?? "").trim().slice(0, 300);
+  const lines = [];
+  for (const raw of b.lines) {
+    const flockId = Number(raw?.flock_id);
+    const deaths = count(raw?.deaths, "Deaths");
+    const culled = count(raw?.culled, "Culled");
+    const sold = count(raw?.sold, "Birds sold");
+    const added = count(raw?.added, "Birds added");
+    const eggs = raw?.eggs === undefined || String(raw.eggs).trim() === "" ? 0 : parseCents(raw.eggs);
+    if (eggs === null || eggs < 0 || eggs > 99_999_999) throw new BadRequest("Eggs collected must be a number, like 1200.");
+    if (deaths + culled + sold + added === 0 && eggs === 0) continue;
+    lines.push({ flockId, deaths, culled, sold, added, eggs, cause: String(raw?.cause ?? "").trim().slice(0, 80) });
+  }
+  if (lines.length === 0) throw new BadRequest("Enter at least one number.");
+  const ids = [];
+  await q.begin(async (t) => {
+    for (const l of lines) {
+      const [f] = Number.isInteger(l.flockId) ? await t`select id, is_active, placed_date from farm.flocks where id = ${l.flockId}` : [];
+      if (!f || !f.is_active) throw new BadRequest("Choose a flock from the list.");
+      if (date < isoDay(f.placed_date)) throw new BadRequest("That date is before the flock was placed.");
+      let id;
+      try {
+        [{ id }] = await t`insert into farm.flock_requests
+          (flock_id, record_date, deaths, culled, sold, added, eggs, cause, note, submitted_by)
+          values (${l.flockId}, ${date}, ${l.deaths}, ${l.culled}, ${l.sold}, ${l.added}, ${fmt(l.eggs)}, ${l.cause}, ${note}, ${user.id}) returning id`;
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new RuleError("That flock already has a record for this date. Ask the CEO to reject it first if it must be changed.");
+        throw e;
+      }
+      ids.push(id);
+      await audit(t, user.id, "flock.requested", { targetType: "FlockRequest", targetId: id, detail: { flock: l.flockId, date }, ctx });
+    }
+  });
+  if (canApproveAll(user.role)) for (const id of ids) await approveFlockRequest(q, user, id, {}, ctx);
+  return ids.length;
+}
+
+export async function approveFlockRequest(q, ceo, id, b, ctx) {
+  await q.begin(async (t) => {
+    const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
+    if (!r) throw new NotFound();
+    if (r.status !== "PENDING") throw new RuleError("That record has already been decided.");
+    await t`select id from farm.flocks where id = ${r.flock_id} for update`;
+    const pick = (k, what) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
+    const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
+    let eggs = parseCents(r.eggs) ?? 0;
+    if (b.eggs !== undefined && b.eggs !== null && b.eggs !== "") {
+      const e = parseCents(b.eggs);
+      if (e === null || e < 0) throw new BadRequest("Eggs collected must be a number.");
+      eggs = e;
+    }
+    const net = added - deaths - culled - sold;
+    if ((await birdsOnHand(t, r.flock_id)) + net < 0) throw new RuleError("That would leave fewer than zero birds. Check the numbers.");
+    const moves = [[added, "ADDED"], [-deaths, "DEATH"], [-culled, "CULL"], [-sold, "SOLD"]];
+    for (const [delta, reason] of moves) {
+      if (delta === 0) continue;
+      await t`insert into farm.flock_movements (flock_id, delta, reason, effective_date, request_id, actor_id, cause)
+        values (${r.flock_id}, ${delta}, ${reason}, ${isoDay(r.record_date)}, ${id}, ${ceo.id}, ${reason === "DEATH" ? r.cause : ""})`;
+    }
+    await t`update farm.flock_requests set status = 'APPROVED', decided_by = ${ceo.id}, decided_at = now(),
+      deaths = ${deaths}, culled = ${culled}, sold = ${sold}, added = ${added}, eggs = ${fmt(eggs)} where id = ${id}`;
+    await audit(t, ceo.id, "flock.approved", {
+      targetType: "FlockRequest", targetId: id,
+      detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added }, approved: { deaths, culled, sold, added } }, ctx,
+    });
+  });
+}
+
+export async function rejectFlockRequest(q, ceo, id, note, ctx) {
+  const why = note.trim().slice(0, 300);
+  if (!why) throw new BadRequest("Give a short reason so the manager knows what to fix.");
+  const res = await q.exec`update farm.flock_requests set status = 'REJECTED', decided_by = ${ceo.id}, decided_at = now(), decision_note = ${why}
+    where id = ${id} and status = 'PENDING'`;
+  if (!res.affectedRows) throw new RuleError("That record has already been decided or does not exist.");
+  await audit(q, ceo.id, "flock.rejected", { targetType: "FlockRequest", targetId: id, ctx });
+}

@@ -1,0 +1,84 @@
+// Sends plain-text email. Gmail SMTP is the default sender (about 500 messages a day on a normal
+// Google account), set with GMAIL_USER and GMAIL_APP_PASSWORD. If those are not set, it falls back to
+// Brevo's HTTP API using the key the CEO saved in Email setup, so older setups keep working.
+import nodemailer from "nodemailer";
+import { cfg } from "./config.js";
+import { ProviderError } from "./errors.js";
+import { getEmailSettings } from "./settings.js";
+
+// Tests set this to capture messages instead of sending them.
+let sink;
+export function setEmailSink(fn) {
+  sink = fn ?? undefined;
+}
+
+let transporter;
+function gmailTransport() {
+  const c = cfg();
+  transporter ??= nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: { user: c.gmailUser, pass: c.gmailAppPassword.replace(/\s+/g, "") },
+  });
+  return transporter;
+}
+
+const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+
+export async function sendEmail(q, to, subject, text) {
+  if (sink) {
+    await sink({ to, subject, text });
+    return;
+  }
+  const c = cfg();
+
+  if (c.gmailUser && c.gmailAppPassword) {
+    try {
+      await gmailTransport().sendMail({
+        from: `"${c.emailSenderName}" <${c.gmailUser}>`,
+        to,
+        subject,
+        text,
+      });
+    } catch (e) {
+      const msg = String(e && e.message || "");
+      if (/Invalid login|Username and Password not accepted|535/i.test(msg)) {
+        throw new ProviderError("Gmail rejected the address or app password. Check GMAIL_USER and GMAIL_APP_PASSWORD.");
+      }
+      throw new ProviderError("Could not reach Gmail to send the email. Try again shortly.");
+    }
+    return;
+  }
+
+  // Brevo fallback.
+  const s = await getEmailSettings(q);
+  if (!s.apiKey || !s.sender) {
+    throw new ProviderError("Email is not set up yet. Add a Gmail app password (GMAIL_USER, GMAIL_APP_PASSWORD) or a Brevo key under Email setup.");
+  }
+  let res;
+  try {
+    res = await fetch(BREVO_URL, {
+      method: "POST",
+      headers: { "api-key": s.apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: s.sender, name: c.emailSenderName },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+      }),
+      signal: AbortSignal.timeout(c.payclaimTimeoutSeconds * 1000),
+    });
+  } catch {
+    throw new ProviderError("Could not reach the email service. Try again shortly.");
+  }
+  if (res.status === 401 || res.status === 403) {
+    await res.body?.cancel();
+    throw new ProviderError("Brevo rejected the key or the sender address. Check both in Email setup.");
+  }
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new ProviderError(`The email service refused the message (code ${res.status}).`);
+  }
+  await res.body?.cancel();
+}

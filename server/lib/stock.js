@@ -1,0 +1,289 @@
+// Stock control. Whoever records stock cannot also make it sellable: a manager submits a request, the
+// CEO approves it, and only then does the quantity on hand change. Selling takes stock off; cancelling a
+// sale puts it back. All of it is an append-only ledger. Prices belong to the CEO. Ported to MySQL.
+import { audit } from "./audit.js";
+import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.js";
+import { fmt, parseCents } from "./money.js";
+
+const MAX_QTY = 9_999_999_999; // 99,999,999.99 in hundredths
+
+export const UNITS = ["crate", "tray", "piece", "bird", "bag", "kg", "carton", "each"];
+
+export function positiveQty(value, what = "quantity") {
+  const cents = parseCents(value);
+  if (cents === null || cents <= 0) throw new BadRequest(`Enter a ${what} greater than zero.`);
+  if (cents > MAX_QTY) throw new BadRequest(`That ${what} is too large.`);
+  return cents;
+}
+
+export async function onHand(q, productId) {
+  const [r] = await q`select coalesce(sum(delta), 0) as n from farm.stock_movements where product_id = ${productId}`;
+  return parseCents(r.n) ?? 0;
+}
+
+const productJson = (p, available) => ({
+  id: p.id, name: p.name, unit: p.unit, price: fmt(parseCents(p.price) ?? 0),
+  low_level: fmt(parseCents(p.low_level) ?? 0), active: p.is_active,
+  available: fmt(available), low: available <= (parseCents(p.low_level) ?? 0),
+});
+
+/** Cashiers see only active products that are in stock; managers and the CEO see everything. */
+export async function listProducts(q, forCashier) {
+  const rows = forCashier
+    ? await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand
+              from farm.products p where p.is_active = 1 order by p.name`
+    : await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand
+              from farm.products p order by p.name`;
+  return rows
+    .map((p) => productJson(p, parseCents(p.on_hand) ?? 0))
+    .filter((p) => !forCashier || (parseCents(p.available) ?? 0) > 0);
+}
+
+export async function lowStockAlerts(q) {
+  const products = await listProducts(q, false);
+  return products
+    .filter((p) => p.active && (parseCents(p.low_level) ?? 0) > 0 && (parseCents(p.available) ?? 0) <= (parseCents(p.low_level) ?? 0))
+    .map((p) => ({
+      id: p.id, name: p.name, unit: p.unit, available: p.available, low_level: p.low_level,
+      status: (parseCents(p.available) ?? 0) <= 0 ? "OUT_OF_STOCK" : "LOW_STOCK",
+    }));
+}
+
+function cleanName(v) {
+  const name = String(v ?? "").trim();
+  if (name.length < 2 || name.length > 80) throw new BadRequest("Give the product a name of 2 to 80 characters.");
+  return name;
+}
+function cleanUnit(v) {
+  const unit = String(v ?? "").trim().toLowerCase();
+  if (!/^[a-z][a-z ]{0,19}$/.test(unit)) throw new BadRequest("Enter the unit, for example crate, tray or bird.");
+  return unit;
+}
+function cleanPrice(v) {
+  const c = parseCents(v);
+  if (c === null || c <= 0 || c > MAX_QTY) throw new BadRequest("Enter a price greater than zero.");
+  return c;
+}
+function cleanLow(v) {
+  if (v === undefined || v === null || v === "") return 0;
+  const c = parseCents(v);
+  if (c === null || c < 0 || c > MAX_QTY) throw new BadRequest("The low stock level must be zero or more.");
+  return c;
+}
+
+export async function createProduct(q, ceo, b, ctx) {
+  const name = cleanName(b.name);
+  try {
+    const [row] = await q`insert into farm.products (name, unit, price, low_level, created_by)
+      values (${name}, ${cleanUnit(b.unit)}, ${fmt(cleanPrice(b.price))}, ${fmt(cleanLow(b.low_level))}, ${ceo.id}) returning id`;
+    await audit(q, ceo.id, "product.created", { targetType: "Product", targetId: row.id, detail: { name, price: b.price }, ctx });
+    return row.id;
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new RuleError("A product with that name already exists.");
+    throw e;
+  }
+}
+
+export async function updateProduct(q, ceo, id, b, ctx) {
+  const [old] = await q`select * from farm.products where id = ${id}`;
+  if (!old) throw new NotFound();
+  const name = b.name === undefined ? old.name : cleanName(b.name);
+  const unit = b.unit === undefined ? old.unit : cleanUnit(b.unit);
+  const price = b.price === undefined ? old.price : fmt(cleanPrice(b.price));
+  const low = b.low_level === undefined ? old.low_level : fmt(cleanLow(b.low_level));
+  const active = b.active === undefined ? old.is_active : b.active === true;
+  try {
+    await q`update farm.products set name = ${name}, unit = ${unit}, price = ${price}, low_level = ${low}, is_active = ${active} where id = ${id}`;
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new RuleError("A product with that name already exists.");
+    throw e;
+  }
+  await audit(q, ceo.id, "product.updated", {
+    targetType: "Product", targetId: id, detail: { old_price: String(old.price), new_price: String(price), active }, ctx,
+  });
+}
+
+// ---------------------------------------------------------------- requests
+
+const KINDS = ["RECEIVE", "WRITE_OFF"];
+
+const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
+
+const requestJson = (r) => ({
+  id: r.id, product_id: r.product_id, product: r.product, unit: r.unit, kind: r.kind,
+  quantity: fmt(parseCents(r.quantity) ?? 0),
+  approved_quantity: r.approved_quantity === null ? null : fmt(parseCents(r.approved_quantity) ?? 0),
+  note: r.note, record_date: isoDay(r.record_date), status: r.status, submitted_by: r.submitter,
+  submitted_at: new Date(r.submitted_at).toISOString(),
+  decided_by: r.decider ?? null, decided_at: r.decided_at ? new Date(r.decided_at).toISOString() : null,
+  decision_note: r.decision_note,
+});
+
+/** A day an entry is about. Defaults to today, cannot be in the future, and at most 31 days back. */
+export function entryDate(v) {
+  const today = new Date().toISOString().slice(0, 10);
+  const d = String(v ?? "").trim() || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime())) {
+    throw new BadRequest("Dates must look like 2026-10-22.");
+  }
+  if (d > today) throw new BadRequest("The date cannot be in the future.");
+  if ((new Date(today).getTime() - new Date(d).getTime()) / 86_400_000 > 31) throw new BadRequest("Entries can be dated up to 31 days back.");
+  return d;
+}
+
+export async function submitRequest(q, user, b, ctx) {
+  const kind = String(b.kind ?? "");
+  if (!KINDS.includes(kind)) throw new BadRequest("Choose whether stock was received or written off.");
+  const qty = positiveQty(b.quantity);
+  const note = String(b.note ?? "").trim().slice(0, 300);
+  if (kind === "WRITE_OFF" && !note) throw new BadRequest("Say why the stock is being written off (broken, died, stolen, spoiled).");
+  const productId = Number(b.product_id);
+  const [product] = Number.isInteger(productId) ? await q`select id from farm.products where id = ${productId}` : [];
+  if (!product) throw new BadRequest("Choose a product from the list.");
+  const date = entryDate(b.date);
+  const [row] = await q`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date)
+    values (${productId}, ${kind}, ${fmt(qty)}, ${note}, ${user.id}, ${date}) returning id`;
+  await audit(q, user.id, "stock.requested", {
+    targetType: "StockRequest", targetId: row.id, detail: { kind, quantity: fmt(qty), product_id: productId }, ctx,
+  });
+  if (user.role === "CEO" || user.role === "DEVELOPER") await approveRequest(q, user, row.id, undefined, ctx);
+  return row.id;
+}
+
+export async function listRequests(q, user) {
+  const mine = user.role !== "CEO" && user.role !== "DEVELOPER";
+  const rows = await q`
+    select r.*, p.name as product, p.unit, s.username as submitter, d.username as decider
+    from farm.stock_requests r
+    join farm.products p on p.id = r.product_id
+    join farm.employees s on s.id = r.submitted_by
+    left join farm.employees d on d.id = r.decided_by
+    where (${!mine} or r.submitted_by = ${user.id})
+      and (r.status = 'PENDING' or r.decided_at > now() - interval 30 day)
+    order by (r.status = 'PENDING') desc, r.submitted_at desc limit 200`;
+  return rows.map(requestJson);
+}
+
+export async function approveRequest(q, ceo, id, counted, ctx) {
+  await q.begin(async (t) => {
+    const [r] = await t`select * from farm.stock_requests where id = ${id} for update`;
+    if (!r) throw new NotFound();
+    if (r.status !== "PENDING") throw new RuleError("That request has already been decided.");
+    await t`select id from farm.products where id = ${r.product_id} for update`;
+    const asked = parseCents(r.quantity) ?? 0;
+    const qty = counted === undefined || counted === null || counted === "" ? asked : positiveQty(counted, "counted quantity");
+    let delta = qty;
+    if (r.kind === "WRITE_OFF") {
+      if (qty > (await onHand(t, r.product_id))) throw new RuleError("That is more than the stock on hand.");
+      delta = -qty;
+    }
+    const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
+      values (${r.product_id}, ${fmt(delta)}, ${r.kind === "RECEIVE" ? "RECEIVED" : "WRITE_OFF"}, ${id}, ${ceo.id}, ${r.note}, ${isoDay(r.record_date)}) returning id`;
+    await t`update farm.stock_requests set status = 'APPROVED', decided_by = ${ceo.id}, decided_at = now(),
+            approved_quantity = ${fmt(qty)} where id = ${id}`;
+    await audit(t, ceo.id, "stock.approved", {
+      targetType: "StockRequest", targetId: id, detail: { requested: fmt(asked), approved: fmt(qty), movement: String(m.id) }, ctx,
+    });
+  });
+}
+
+export async function rejectRequest(q, ceo, id, note, ctx) {
+  const reason = note.trim().slice(0, 300);
+  if (!reason) throw new BadRequest("Give a short reason so the manager knows what to fix.");
+  const res = await q.exec`update farm.stock_requests set status = 'REJECTED', decided_by = ${ceo.id}, decided_at = now(),
+      decision_note = ${reason} where id = ${id} and status = 'PENDING'`;
+  if (!res.affectedRows) throw new RuleError("That request has already been decided or does not exist.");
+  await audit(q, ceo.id, "stock.rejected", { targetType: "StockRequest", targetId: id, ctx });
+}
+
+// ---------------------------------------------------------------- selling
+
+/** Resolves cashier input (product and quantity only) into priced lines and takes the stock off. Caller holds a transaction. */
+export async function reserveForSale(q, rawItems) {
+  const wanted = new Map();
+  for (const raw of rawItems) {
+    const id = Number(raw.product_id);
+    if (!Number.isInteger(id)) throw new RuleError("Choose each item from the product list.");
+    const qty = positiveQty(raw.quantity);
+    wanted.set(id, (wanted.get(id) ?? 0) + qty);
+  }
+  if (wanted.size === 0) throw new RuleError("Add at least one item.");
+  const ids = [...wanted.keys()].sort((a, b) => a - b); // fixed order avoids deadlocks
+  const lines = [];
+  for (const id of ids) {
+    const [p] = await q`select * from farm.products where id = ${id} for update`;
+    if (!p || !p.is_active) throw new RuleError("One of the items is no longer on sale.");
+    const qty = wanted.get(id);
+    const have = await onHand(q, id);
+    if (qty > have) throw new RuleError(`Only ${fmt(have)} ${p.unit} of ${p.name} in stock.`);
+    lines.push({ productId: id, name: p.name, quantity: qty, unitPrice: parseCents(p.price) ?? 0 });
+  }
+  return lines;
+}
+
+export async function takeForSale(q, saleId, line, actorId) {
+  await q`insert into farm.stock_movements (product_id, delta, reason, sale_id, actor_id)
+    values (${line.productId}, ${fmt(-line.quantity)}, 'SALE', ${saleId}, ${actorId})`;
+}
+
+export async function returnSaleStock(q, saleId, actorId) {
+  const items = await q`select product_id, sum(quantity) as qty from farm.sale_items
+    where sale_id = ${saleId} and product_id is not null group by product_id`;
+  for (const i of items) {
+    await q`insert into farm.stock_movements (product_id, delta, reason, sale_id, actor_id)
+      values (${i.product_id}, ${fmt(parseCents(i.qty) ?? 0)}, 'SALE_CANCELLED', ${saleId}, ${actorId})`;
+  }
+}
+
+// ---------------------------------------------------------------- daily production record
+
+export async function dailyStock(q, dateInput) {
+  const today = new Date().toISOString().slice(0, 10);
+  const d = String(dateInput ?? "").trim() || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new BadRequest("Dates must look like 2026-10-22.");
+  const rows = await q`
+    select p.id, p.name, p.unit, p.is_active,
+      coalesce(sum(case when m.effective_date < ${d} then m.delta else 0 end), 0) as opening,
+      coalesce(sum(case when m.effective_date = ${d} and m.reason = 'RECEIVED' then m.delta else 0 end), 0) as received,
+      coalesce(-sum(case when m.effective_date = ${d} and m.reason = 'WRITE_OFF' then m.delta else 0 end), 0) as written_off,
+      coalesce(-sum(case when m.effective_date = ${d} and m.reason in ('SALE', 'SALE_CANCELLED') then m.delta else 0 end), 0) as sold,
+      coalesce(sum(case when m.effective_date <= ${d} then m.delta else 0 end), 0) as closing
+    from farm.products p left join farm.stock_movements m on m.product_id = p.id
+    where p.is_active = 1 group by p.id order by p.name`;
+  const pending = await q`select product_id, kind, sum(quantity) as qty from farm.stock_requests
+    where status = 'PENDING' and record_date = ${d} group by product_id, kind`;
+  return rows.map((r) => {
+    const wait = (kind) => parseCents(pending.find((x) => x.product_id === r.id && x.kind === kind)?.qty ?? "0") ?? 0;
+    return {
+      id: r.id, name: r.name, unit: r.unit, date: d,
+      opening: fmt(parseCents(r.opening) ?? 0), received: fmt(parseCents(r.received) ?? 0),
+      written_off: fmt(parseCents(r.written_off) ?? 0), sold: fmt(parseCents(r.sold) ?? 0),
+      closing: fmt(parseCents(r.closing) ?? 0),
+      waiting_received: fmt(wait("RECEIVE")), waiting_written_off: fmt(wait("WRITE_OFF")),
+    };
+  });
+}
+
+export async function submitProduction(q, user, b, ctx) {
+  if (!Array.isArray(b.lines)) throw new BadRequest("Send the lines of the daily record.");
+  const date = entryDate(b.date);
+  const note = String(b.note ?? "").trim().slice(0, 300);
+  const jobs = [];
+  for (const raw of b.lines) {
+    const productId = Number(raw?.product_id);
+    for (const [field, kind] of [["received", "RECEIVE"], ["written_off", "WRITE_OFF"]]) {
+      const text = String(raw?.[field] ?? "").trim();
+      if (text === "" || parseCents(text) === 0) continue;
+      jobs.push({ product_id: productId, kind, quantity: text, note: kind === "WRITE_OFF" ? (note || "Broken or lost (daily record)") : note, date });
+    }
+  }
+  if (jobs.length === 0) throw new BadRequest("Enter at least one quantity.");
+  jobs.sort((x, y) => (x.kind === y.kind ? 0 : x.kind === "RECEIVE" ? -1 : 1)); // receipts first
+  for (const j of jobs) {
+    positiveQty(j.quantity);
+    const [ok] = await q`select id from farm.products where id = ${j.product_id}`;
+    if (!ok) throw new BadRequest("Choose products from the list.");
+  }
+  for (const j of jobs) await submitRequest(q, user, j, ctx);
+  return jobs.length;
+}

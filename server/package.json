@@ -1,0 +1,20 @@
+{
+  "name": "easthood-farms-server",
+  "version": "1.0.0",
+  "description": "Easthood Farms backend: Node + MySQL API for the Android and desktop apps",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.11.0",
+    "nodemailer": "^6.9.0"
+  }
+}

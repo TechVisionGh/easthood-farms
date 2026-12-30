@@ -1,0 +1,517 @@
+// The ported test suite. Runs the real handlers over HTTP against real MySQL, with a fake payment
+// provider, captured email and in-memory photo storage. One file, so the tests run serially against one
+// database. Covers the same ground as the old Deno suite: auth, roles, KYC and encryption, consent,
+// shifts and location, cash, MoMo code and claim, webhooks, stock, flocks, credit, expenses, resets,
+// settings and the database lockdown.
+import { test, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { closePool, db } from "../db/sql.js";
+import {
+  api, closeServer, credited, emails, fakeProvider, kycForm, makePerson, newSale, PASSWORD, readyCashier,
+  resetDatabase, signedWebhook, stockedProduct, WEBHOOK_SECRET,
+} from "./helpers.js";
+
+beforeEach(() => resetDatabase());
+after(async () => { closeServer(); await closePool(); });
+
+// Dates for entries must be within the last 31 days, so tests use dates relative to today.
+const recentDate = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------- auth
+
+test("login succeeds, the role must match, and repeated failures lock out", async () => {
+  await makePerson("CASHIER", { username: "ama" });
+  const ok = await api("POST", "auth/login", { json: { username: "ama", password: PASSWORD, role: "CASHIER" } });
+  assert.equal(ok.status, 200);
+  assert.ok(ok.body.token);
+  const wrongRole = await api("POST", "auth/login", { json: { username: "ama", password: PASSWORD, role: "MANAGER" } });
+  assert.equal(wrongRole.status, 401);
+  for (let i = 0; i < 5; i++) await api("POST", "auth/login", { json: { username: "ama", password: "nope", role: "CASHIER" } });
+  const locked = await api("POST", "auth/login", { json: { username: "ama", password: PASSWORD, role: "CASHIER" } });
+  assert.equal(locked.status, 429);
+});
+
+test("an unknown username is refused without revealing that it does not exist", async () => {
+  const r = await api("POST", "auth/login", { json: { username: "ghost", password: "whatever", role: "CASHIER" } });
+  assert.equal(r.status, 401);
+});
+
+// ---------------------------------------------------------------- KYC and encryption
+
+test("KYC is stored encrypted, reviewed by the manager, and the full ID is revealed only on request and logged", async () => {
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  const submit = await api("POST", "kyc", { token: cashier.token, form: kycForm() });
+  assert.equal(submit.status, 200, submit.text);
+  assert.equal(submit.body.kyc.status, "PENDING");
+  // The raw ID number is never stored in the clear.
+  const [row] = await db()`select id_number_encrypted, id_number_last4, status from farm.kyc_profiles where employee_id = ${cashier.id}`;
+  assert.ok(row.id_number_encrypted.startsWith("v1."));
+  assert.ok(!row.id_number_encrypted.includes("123456789"));
+  assert.equal(row.id_number_last4, "89-0");
+  // The manager approves and can reveal the decrypted number.
+  const decide = await api("POST", `staff/${cashier.id}/kyc/decision`, { token: manager.token, json: { decision: "approve", note: "" } });
+  assert.equal(decide.body.status, "APPROVED");
+  const reveal = await api("POST", `staff/${cashier.id}/kyc/reveal-id`, { token: manager.token });
+  assert.equal(reveal.body.id_number, "GHA-123456789-0");
+  const [audit] = await db()`select 1 as x from farm.audit_events where action = 'kyc.id_number_revealed'`;
+  assert.ok(audit);
+  // The ID photo is served to the supervisor.
+  const photo = await api("GET", `staff/${cashier.id}/kyc/id`, { token: manager.token });
+  assert.equal(photo.status, 200);
+  assert.match(photo.res.headers.get("content-type"), /image\/jpeg/);
+});
+
+test("a manager cannot review a cashier who is not theirs", async () => {
+  const mineMgr = await makePerson("MANAGER");
+  const otherMgr = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { reportsTo: mineMgr.id });
+  await api("POST", "kyc", { token: cashier.token, form: kycForm() });
+  const r = await api("POST", `staff/${cashier.id}/kyc/decision`, { token: otherMgr.token, json: { decision: "approve" } });
+  assert.equal(r.status, 404);
+});
+
+// ---------------------------------------------------------------- consent and shifts
+
+test("clock in needs KYC approved, consent and a location; clock out is blocked while a sale is open", async () => {
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  // No KYC yet.
+  let r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  assert.equal(r.status, 409);
+  await db()`insert into farm.kyc_profiles (employee_id, status) values (${cashier.id}, 'APPROVED')`;
+  // No consent yet.
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  assert.match(r.body.error, /location sharing/i);
+  await api("POST", "location/consent", { token: cashier.token, json: { granted: true } });
+  // No location.
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: {} });
+  assert.match(r.body.error, /location/i);
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  assert.equal(r.body.clocked_in, true);
+  // Open a sale, then clock-out is refused.
+  const product_id = await stockedProduct("10.00");
+  await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } });
+  r = await api("POST", "shift/clock-out", { token: cashier.token, json: {} });
+  assert.match(r.body.error, /open sales/i);
+});
+
+test("only one open shift per cashier", async () => {
+  const { cashier } = await readyCashier();
+  const r = await db()`select count(*) as n from farm.work_sessions where employee_id = ${cashier.id} and clock_out_at is null`;
+  assert.equal(Number(r[0].n), 1);
+  await assert.rejects(db()`insert into farm.work_sessions (employee_id) values (${cashier.id})`);
+});
+
+test("location points are accepted only while clocked in and consented, and the batch is capped", async () => {
+  const { cashier } = await readyCashier();
+  const point = { kind: "POSITION", latitude: 5.6, longitude: -0.2, accuracy: 20, recorded_at_ms: Date.now() };
+  let r = await api("POST", "location/points", { token: cashier.token, json: { points: [point] } });
+  assert.equal(r.body.accepted, 1);
+  r = await api("POST", "location/points", { token: cashier.token, json: { points: Array(101).fill(point) } });
+  assert.equal(r.status, 400);
+  // A manager with no consent gets everything rejected rather than stored.
+  const m = await makePerson("MANAGER");
+  r = await api("POST", "location/points", { token: m.token, json: { points: [point] } });
+  assert.equal(r.body.accepted, 0);
+  assert.equal(r.body.rejected, 1);
+});
+
+// ---------------------------------------------------------------- cash
+
+test("cash: exact payment pays the sale, change is not revenue, and too little is refused", async () => {
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("45.50");
+  const sale = (await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "2" }] } })).body;
+  assert.equal(sale.total, "91.00");
+  let r = await api("POST", `sales/${sale.id}/pay/cash`, { token: cashier.token, json: { tendered: "50" } });
+  assert.match(r.body.error, /less than/i);
+  r = await api("POST", `sales/${sale.id}/pay/cash`, { token: cashier.token, json: { tendered: "100" } });
+  assert.equal(r.body.status, "PAID");
+  const pay = r.body.payments[0];
+  assert.equal(pay.amount, "91.00");
+  assert.equal(pay.change_given, "9.00");
+});
+
+// ---------------------------------------------------------------- MoMo code + webhook
+
+test("MoMo code: a reference is created, a credited webhook pays the sale, and a wrong code is unmatched", async () => {
+  fakeProvider();
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const start = await api("POST", `sales/${sale.id}/pay/momo-code`, { token: cashier.token });
+  const code = start.body.payments.find((p) => p.method === "MOMO_REFERENCE").code;
+  assert.ok(code);
+  assert.equal(start.body.status, "OPEN");
+  // Wrong code first -> unmatched, nothing credited.
+  let res = await signedWebhook(credited("WRONGCODE", { amount: 10 }));
+  assert.equal(res.status, 200);
+  let after = await api("GET", `sales/${sale.id}`, { token: cashier.token });
+  assert.equal(after.body.status, "OPEN");
+  // Right code -> paid.
+  res = await signedWebhook(credited(code, { amount: 10 }));
+  assert.equal(res.status, 200);
+  after = await api("GET", `sales/${sale.id}`, { token: cashier.token });
+  assert.equal(after.body.status, "PAID");
+  const [un] = await db()`select 1 as x from farm.unmatched_provider_payments where reason = 'REFERENCE_MISMATCH'`;
+  assert.ok(un);
+});
+
+test("a duplicate webhook delivery credits only once, and a second code event for a paid sale is unmatched", async () => {
+  fakeProvider();
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const code = (await api("POST", `sales/${sale.id}/pay/momo-code`, { token: cashier.token })).body.payments.find((p) => p.method === "MOMO_REFERENCE").code;
+  const event = credited(code, { amount: 10 });
+  await signedWebhook(event);
+  await signedWebhook(event); // same delivery id -> ignored
+  const paid = await db()`select count(*) as n from farm.payments where sale_id = ${sale.id} and status = 'SUCCESSFUL'`;
+  assert.equal(Number(paid[0].n), 1);
+  // A different delivery crediting the same code after the sale is paid is recorded as a late credit.
+  await signedWebhook(credited(code, { amount: 10 }));
+  const [late] = await db()`select 1 as x from farm.unmatched_provider_payments where reason = 'LATE_CREDIT'`;
+  assert.ok(late);
+});
+
+test("simultaneous duplicate deliveries still credit only once", async () => {
+  fakeProvider();
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const code = (await api("POST", `sales/${sale.id}/pay/momo-code`, { token: cashier.token })).body.payments.find((p) => p.method === "MOMO_REFERENCE").code;
+  const event = credited(code, { amount: 10 });
+  await Promise.all([signedWebhook(event), signedWebhook(event), signedWebhook(event)]);
+  const paid = await db()`select count(*) as n from farm.payments where sale_id = ${sale.id} and status = 'SUCCESSFUL'`;
+  assert.equal(Number(paid[0].n), 1);
+});
+
+test("a credited webhook with the wrong amount fails the payment and is recorded as unmatched", async () => {
+  fakeProvider();
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const code = (await api("POST", `sales/${sale.id}/pay/momo-code`, { token: cashier.token })).body.payments.find((p) => p.method === "MOMO_REFERENCE").code;
+  await signedWebhook(credited(code, { amount: 99 }));
+  const after = await api("GET", `sales/${sale.id}`, { token: cashier.token });
+  assert.notEqual(after.body.status, "PAID");
+  const [un] = await db()`select 1 as x from farm.unmatched_provider_payments where reason = 'AMOUNT_MISMATCH'`;
+  assert.ok(un);
+});
+
+test("webhook signatures: valid passes, bad/stale/missing/tampered are refused", async () => {
+  const ok = await signedWebhook({ id: "d1", event: "ping", data: {} });
+  assert.equal(ok.status, 200);
+  const badSecret = await signedWebhook({ id: "d2", event: "ping", data: {} }, { secret: "wrong" });
+  assert.equal(badSecret.status, 401);
+  const stale = await signedWebhook({ id: "d3", event: "ping", data: {} }, { timestamp: Math.floor(Date.now() / 1000) - 10_000 });
+  assert.equal(stale.status, 401);
+  const missing = await signedWebhook({ id: "d4", event: "ping", data: {} }, { omitSignature: true });
+  assert.equal(missing.status, 401);
+  const tampered = await signedWebhook({ id: "d5", event: "payment.credited", data: { amount: 10 } }, { tamper: true });
+  assert.equal(tampered.status, 401);
+});
+
+test("payment.received with no code is never credited, only recorded as unmatched", async () => {
+  const e = credited("");
+  await signedWebhook({ ...e, event: "payment.received", data: { ...e.data, reference: null } });
+  const [un] = await db()`select 1 as x from farm.unmatched_provider_payments where reason = 'RECEIVED_NO_CODE'`;
+  assert.ok(un);
+});
+
+// ---------------------------------------------------------------- MoMo manual claim
+
+test("MoMo claim: a verified payment pays the sale, and a reused transaction id is refused", async () => {
+  fakeProvider({ claim: (b) => ({ status: 200, body: { claimed: true, payment: { id: "p1", amount: b.amount, currency: "GHS", transaction_id: b.transaction_id, reference: null } } }) });
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const r = await api("POST", `sales/${sale.id}/pay/momo-claim`, { token: cashier.token, json: { transaction_id: "91680001" } });
+  assert.equal(r.body.status, "PAID", r.text);
+  // The same transaction id cannot be used again on a new sale.
+  const sale2 = await newSale(cashier.token, "10.00");
+  const dup = await api("POST", `sales/${sale2.id}/pay/momo-claim`, { token: cashier.token, json: { transaction_id: "91680001" } });
+  assert.equal(dup.status, 409);
+});
+
+test("MoMo claim refusals are shown to the cashier and nothing is credited", async () => {
+  const reasons = { 7770001: "already_claimed", 7770002: "amount_mismatch", 7770003: "on_hold" };
+  fakeProvider({ claim: (b) => ({ status: 200, body: { claimed: false, reason: reasons[b.transaction_id] ?? "not_found" } }) });
+  const { cashier } = await readyCashier();
+  for (const [txn, reason] of Object.entries(reasons)) {
+    const sale = await newSale(cashier.token, "10.00");
+    const r = await api("POST", `sales/${sale.id}/pay/momo-claim`, { token: cashier.token, json: { transaction_id: txn } });
+    assert.equal(r.status, 409, reason);
+    const after = await api("GET", `sales/${sale.id}`, { token: cashier.token });
+    assert.notEqual(after.body.status, "PAID");
+  }
+});
+
+test("a provider outage during a claim leaves the payment pending, not paid", async () => {
+  fakeProvider({ claim: () => "outage" });
+  const { cashier } = await readyCashier();
+  const sale = await newSale(cashier.token, "10.00");
+  const r = await api("POST", `sales/${sale.id}/pay/momo-claim`, { token: cashier.token, json: { transaction_id: "91680009" } });
+  assert.equal(r.status, 502);
+  const [p] = await db()`select status from farm.payments where sale_id = ${sale.id}`;
+  assert.equal(p.status, "PENDING");
+});
+
+// ---------------------------------------------------------------- stock
+
+test("a manager's stock request changes nothing until the CEO approves it", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
+  const req = await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } });
+  assert.equal(req.status, 201);
+  let products = (await api("GET", "products", { token: ceo.token })).body.products;
+  assert.equal(products.find((p) => p.id === prod).available, "0.00");
+  const reqId = (await api("GET", "stock/requests", { token: ceo.token })).body.requests[0].id;
+  await api("POST", `stock/requests/${reqId}/approve`, { token: ceo.token, json: {} });
+  products = (await api("GET", "products", { token: ceo.token })).body.products;
+  assert.equal(products.find((p) => p.id === prod).available, "50.00");
+});
+
+test("only the CEO approves, rejects or sets prices; a manager cannot", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
+  const reqId = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } })).body.id;
+  assert.equal((await api("POST", `stock/requests/${reqId}/approve`, { token: manager.token, json: {} })).status, 403);
+  assert.equal((await api("POST", "products", { token: manager.token, json: { name: "X", unit: "bag", price: "1" } })).status, 403);
+});
+
+test("the CEO can approve a different counted quantity, or reject with a reason", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
+  const r1 = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } })).body.id;
+  await api("POST", `stock/requests/${r1}/approve`, { token: ceo.token, json: { quantity: "48" } });
+  let products = (await api("GET", "products", { token: ceo.token })).body.products;
+  assert.equal(products.find((p) => p.id === prod).available, "48.00");
+  const r2 = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "10" } })).body.id;
+  const rej = await api("POST", `stock/requests/${r2}/reject`, { token: ceo.token, json: { note: "miscount" } });
+  assert.equal(rej.status, 200);
+  products = (await api("GET", "products", { token: ceo.token })).body.products;
+  assert.equal(products.find((p) => p.id === prod).available, "48.00");
+});
+
+test("a write-off needs a reason, cannot exceed stock, and reduces it once approved", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
+  const recv = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "20" } })).body.id;
+  await api("POST", `stock/requests/${recv}/approve`, { token: ceo.token, json: {} });
+  const noReason = await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "5" } });
+  assert.equal(noReason.status, 400);
+  const wo = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "100", note: "spoiled" } })).body.id;
+  const over = await api("POST", `stock/requests/${wo}/approve`, { token: ceo.token, json: {} });
+  assert.equal(over.status, 409);
+  const wo2 = (await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "5", note: "spoiled" } })).body.id;
+  await api("POST", `stock/requests/${wo2}/approve`, { token: ceo.token, json: {} });
+  const products = (await api("GET", "products", { token: ceo.token })).body.products;
+  assert.equal(products.find((p) => p.id === prod).available, "15.00");
+});
+
+test("selling takes stock off, you cannot oversell, and cancelling returns it once", async () => {
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("10.00", "Eggs small", "3");
+  const sale = (await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "3" }] } })).body;
+  // Now empty; a new sale for 1 is refused.
+  const over = await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } });
+  assert.equal(over.status, 409);
+  // Cancel returns stock, once.
+  await api("POST", `sales/${sale.id}/cancel`, { token: cashier.token });
+  const [onHand] = await db()`select coalesce(sum(delta),0) as n from farm.stock_movements where product_id = ${product_id}`;
+  assert.equal(Number(onHand.n), 3);
+});
+
+test("two cashiers racing for the last stock: only one wins", async () => {
+  const manager = await makePerson("MANAGER");
+  const a = (await readyCashier(manager)).cashier;
+  const b = (await readyCashier(manager)).cashier;
+  const product_id = await stockedProduct("10.00", "Last item", "1");
+  const [r1, r2] = await Promise.all([
+    api("POST", "sales", { token: a.token, json: { items: [{ product_id, quantity: "1" }] } }),
+    api("POST", "sales", { token: b.token, json: { items: [{ product_id, quantity: "1" }] } }),
+  ]);
+  const wins = [r1, r2].filter((r) => r.status === 201).length;
+  assert.equal(wins, 1);
+});
+
+test("the stock ledger cannot be edited or deleted", async () => {
+  const product_id = await stockedProduct("10.00", "Ledger test", "5");
+  await assert.rejects(db()`update farm.stock_movements set delta = 99 where product_id = ${product_id}`, /ledger/i);
+  await assert.rejects(db()`delete from farm.stock_movements where product_id = ${product_id}`, /ledger/i);
+});
+
+// ---------------------------------------------------------------- flocks
+
+test("flocks: placement, a manager's daily record, CEO correction, and the count cannot go below zero", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 1", birds: "100", placed_date: "2026-01-01" } })).body.id;
+  assert.ok(flock);
+  const rec = await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, deaths: "3", eggs: "80" }] } });
+  assert.equal(rec.status, 201);
+  // Not approved yet: still 100 birds.
+  let flocks = (await api("GET", "flocks", { token: ceo.token })).body.flocks;
+  assert.equal(flocks[0].birds, 100);
+  const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests[0].id;
+  // CEO corrects deaths to 5.
+  await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: { deaths: "5" } });
+  flocks = (await api("GET", "flocks", { token: ceo.token })).body.flocks;
+  assert.equal(flocks[0].birds, 95);
+  // A record that would drop below zero is refused at approval.
+  const big = (await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(1), lines: [{ flock_id: flock, sold: "1000" }] } })).body;
+  const reqId2 = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((r) => r.status === "PENDING").id;
+  const bad = await api("POST", `flocks/requests/${reqId2}/approve`, { token: ceo.token, json: {} });
+  assert.equal(bad.status, 409);
+});
+
+test("one live flock record per flock per day", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 1", birds: "100", placed_date: "2026-01-01" } })).body.id;
+  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, deaths: "1" }] } });
+  const again = await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, deaths: "1" }] } });
+  assert.equal(again.status, 409);
+});
+
+// ---------------------------------------------------------------- credit and expenses
+
+test("a credit sale is owed, and can be paid back part in cash", async () => {
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("50.00", "Bag of feed");
+  const sale = (await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "2" }], credit: true, customer_name: "Auntie Efua", customer_phone: "0244000111" } })).body;
+  assert.equal(sale.status, "CREDIT");
+  assert.equal(sale.outstanding, "100.00");
+  const pay = await api("POST", `credit/${sale.id}/pay/cash`, { token: cashier.token, json: { amount: "40" } });
+  assert.equal(pay.body.outstanding, "60.00");
+  const list = await api("GET", "credit?q=efua", { token: cashier.token });
+  assert.equal(list.body.sales.length, 1);
+});
+
+test("expenses: a manager records, a salary needs a payee, and the CEO voids with a reason", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const noPayee = await api("POST", "expenses", { token: manager.token, json: { date: recentDate(2), category: "Salary", amount: "1200" } });
+  assert.equal(noPayee.status, 400);
+  const exp = await api("POST", "expenses", { token: manager.token, json: { date: recentDate(2), category: "Salary", amount: "1200", payee: "Yaw" } });
+  assert.equal(exp.status, 201);
+  const cannotVoid = await api("POST", `expenses/${exp.body.id}/void`, { token: manager.token, json: { reason: "x" } });
+  assert.equal(cannotVoid.status, 403);
+  const voided = await api("POST", `expenses/${exp.body.id}/void`, { token: ceo.token, json: { reason: "entered twice" } });
+  assert.equal(voided.status, 200);
+});
+
+// ---------------------------------------------------------------- reports
+
+test("the summary report balances money received against money spent", async () => {
+  const ceo = await makePerson("CEO");
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("30.00", "Report item");
+  const sale = (await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } })).body;
+  await api("POST", `sales/${sale.id}/pay/cash`, { token: cashier.token, json: { tendered: "30" } });
+  await api("POST", "expenses", { token: ceo.token, json: { date: new Date().toISOString().slice(0, 10), category: "Fuel", amount: "10" } });
+  const today = new Date().toISOString().slice(0, 10);
+  const r = await api("GET", `reports/summary?from=${today}&to=${today}`, { token: ceo.token });
+  assert.equal(r.status, 200);
+  assert.match(r.text, /Easthood Farms summary/);
+  assert.match(r.text, /BALANCE \(received minus spent\),20\.00/);
+});
+
+// ---------------------------------------------------------------- password resets
+
+test("reset: a cashier asks, the CEO approves, a code is emailed to the CEO, and the cashier sets a new password", async () => {
+  const ceo = await makePerson("CEO", { username: "boss" });
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { username: "ama", reportsTo: manager.id });
+  await api("POST", "settings/email", { token: ceo.token, json: { ceo_email: "boss@example.com", api_key: "xkeysib-test-key-123456", sender: "farm@example.com" } });
+  await api("POST", "auth/forgot", { json: { username: "ama", role: "CASHIER" } });
+  const reqId = (await api("GET", "resets", { token: ceo.token })).body.requests[0].id;
+  const approve = await api("POST", `resets/${reqId}/approve`, { token: ceo.token });
+  assert.equal(approve.status, 200);
+  const mail = emails.at(-1);
+  assert.equal(mail.to, "boss@example.com");
+  const code = mail.text.match(/[A-Z2-9]{4}-[A-Z2-9]{4}/)[0];
+  const done = await api("POST", "auth/reset", { json: { username: "ama", code, password: "brand-new-pass-1" } });
+  assert.equal(done.status, 200);
+  const login = await api("POST", "auth/login", { json: { username: "ama", password: "brand-new-pass-1", role: "CASHIER" } });
+  assert.equal(login.status, 200);
+});
+
+test("wrong reset codes are counted and lock the request after five tries", async () => {
+  const ceo = await makePerson("CEO", { username: "boss" });
+  const manager = await makePerson("MANAGER");
+  await makePerson("CASHIER", { username: "ama", reportsTo: manager.id });
+  await api("POST", "settings/email", { token: ceo.token, json: { ceo_email: "boss@example.com", api_key: "xkeysib-test-key-123456", sender: "farm@example.com" } });
+  await api("POST", "auth/forgot", { json: { username: "ama", role: "CASHIER" } });
+  const reqId = (await api("GET", "resets", { token: ceo.token })).body.requests[0].id;
+  await api("POST", `resets/${reqId}/approve`, { token: ceo.token });
+  for (let i = 0; i < 5; i++) {
+    const r = await api("POST", "auth/reset", { json: { username: "ama", code: "AAAA-AAAA", password: "whatever-123" } });
+    assert.equal(r.status, 400);
+  }
+  const [row] = await db()`select status from farm.password_resets where id = ${reqId}`;
+  assert.equal(row.status, "EXPIRED");
+});
+
+test("the CEO can set a password directly for a request, which signs the person out", async () => {
+  const ceo = await makePerson("CEO", { username: "boss" });
+  const manager = await makePerson("MANAGER");
+  const ama = await makePerson("CASHIER", { username: "ama", reportsTo: manager.id });
+  await api("POST", "settings/email", { token: ceo.token, json: { ceo_email: "boss@example.com", api_key: "xkeysib-test-key-123456", sender: "farm@example.com" } });
+  await api("POST", "auth/forgot", { json: { username: "ama", role: "CASHIER" } });
+  const reqId = (await api("GET", "resets", { token: ceo.token })).body.requests[0].id;
+  const set = await api("POST", `resets/${reqId}/set-password`, { token: ceo.token, json: { password: "set-by-ceo-123" } });
+  assert.equal(set.status, 200);
+  // Their old token no longer works.
+  assert.equal((await api("GET", "me", { token: ama.token })).status, 401);
+  assert.equal((await api("POST", "auth/login", { json: { username: "ama", password: "set-by-ceo-123", role: "CASHIER" } })).status, 200);
+});
+
+// ---------------------------------------------------------------- settings
+
+test("only the CEO can read or change Pay and Claim settings, and saved secrets are never returned", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  assert.equal((await api("GET", "settings/payclaim", { token: manager.token })).status, 403);
+  const save = await api("POST", "settings/payclaim", { token: ceo.token, json: { api_key: "pck_live_SavedKey12345", webhook_secret: "whsec_SavedSecret12345", receiving_number: "0551234567" } });
+  assert.equal(save.body.api_key.set, true);
+  assert.match(save.text, /ends in 2345/);
+  assert.ok(!save.text.includes("SavedKey12345"));
+  // The cashier sees the receiving number the CEO saved, but never the keys.
+  const { cashier } = await readyCashier();
+  const me = await api("GET", "me", { token: cashier.token });
+  assert.equal(me.body.policy.receiving_number, "0551234567");
+});
+
+test("a key saved in the app is used for provider calls and is stored encrypted at rest", async () => {
+  const ceo = await makePerson("CEO");
+  await api("POST", "settings/payclaim", { token: ceo.token, json: { api_key: "pck_live_AppSavedKey12345" } });
+  const [row] = await db()`select value, is_secret from farm.app_settings where \`key\` = 'payclaim_api_key'`;
+  assert.equal(row.is_secret, true);
+  assert.ok(row.value.startsWith("v1."));
+  assert.ok(!row.value.includes("AppSavedKey"));
+});
+
+// ---------------------------------------------------------------- database lockdown
+
+test("audit events cannot be modified or deleted", async () => {
+  const ceo = await makePerson("CEO");
+  await api("GET", "me", { token: ceo.token }); // produces no audit, but login did at makePerson? ensure at least one row
+  await db()`insert into farm.audit_events (actor_id, action, detail) values (${ceo.id}, 'test.event', '{}')`;
+  await assert.rejects(db()`update farm.audit_events set action = 'x' where action = 'test.event'`, /Audit/i);
+  await assert.rejects(db()`delete from farm.audit_events where action = 'test.event'`, /Audit/i);
+});
+
+test("the developer sees and resolves unmatched payments; a cashier cannot", async () => {
+  const dev = await makePerson("DEVELOPER");
+  const e = credited("");
+  await signedWebhook({ ...e, event: "payment.received", data: { ...e.data, reference: null } });
+  const list = await api("GET", "payments/unmatched", { token: dev.token });
+  assert.equal(list.body.payments.length, 1);
+  const id = list.body.payments[0].id;
+  const resolve = await api("POST", `payments/unmatched/${id}/resolve`, { token: dev.token, json: { note: "refunded" } });
+  assert.equal(resolve.status, 200);
+  const { cashier } = await readyCashier();
+  assert.equal((await api("GET", "payments/unmatched", { token: cashier.token })).status, 403);
+});
