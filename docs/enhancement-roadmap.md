@@ -37,3 +37,21 @@ This plan distinguishes existing backend functions from features still needing A
 
 ## Release gate
 Run Deno backend tests, compile Android, verify all role permissions, test payment idempotency and reversals, and approve the deployment separately. This branch is not a production release.
+
+## December 2026 review: water and house conditions, security and next priorities
+
+The feature review used [HabFarms (Ghana)](https://www.habfarm.com/), [AviaCore](https://kraalsense.com/solutions/aviacore-poultry-management/), [Farmbrite](https://www.farmbrite.com/solutions/chicken-and-poultry), [Decima Farm](https://decimafarm.com/poultry-farm-management-software), [Eggbase](https://www.eggbase.co.uk/) and [Poultrix](https://www.poultrix.com/Overview.html). Product pages describe vendor offerings, not independently verified performance.
+
+Implemented in this increment: per-flock daily water, optional temperature and humidity, recent history, ml per closing bird, input validation, duplicate prevention, audit attribution; Android and Windows screens and both server implementations. Readings are manually entered, not sensor data. Managers and CEO/owner can record observations; cashiers cannot. A zero reading is distinct from an omitted measurement. A separate approved correction workflow and age/breed-specific thresholds are follow-up work; do not interpret readings as diagnoses.
+
+Security changes: authorize APK uploads before accepting the multipart file; invalidate old sessions on role changes; serialize successful logins on the employee row and confirm the credentials and role have not changed; prevent staff self-reporting assignments; reject impossible calendar dates. New test coverage and CI for the Node/MariaDB backend.
+
+Remaining priorities (not implemented in this increment):
+- Clarify and reconcile the egg unit (the daily production screen uses individual eggs, whereas the feed/profit screens interpret the same field as crates). Historical data may use mixed conventions. Establish crate size, migration rules and sellable-egg treatment with the owner before altering financial records.
+- Feed/medicine batch stock and expiry, daily water/feed trend alerts, vaccine schedules with vet-approved withdrawal dates, biosecurity visitor and cleaning logs.
+- Actual realized farm margins versus estimated production value, reconciliation of eggs and bird sales to stock, cash close-out, refunds with approval and payment idempotency.
+- Flock lifecycle transfers, house-level benchmarks by breed and age, inventory lot traceability, offline drafts with safe synchronization.
+- Accessibility: keyboard and screen-reader journeys, error recovery, TalkBack and Windows tests.
+- Security: backup/restore rehearsal, restrict deployment credentials, verify token expiry, server rate limits, dependency audits, staff KYC/location retention controls and device signing.
+
+Release gate: deploy the appropriate backend and database migration on a test environment before distributing the new clients; verify role revocation, payments and existing records. Do not merge or deploy automatically before CI passes.

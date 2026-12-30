@@ -128,7 +128,7 @@ const requestJson = (r: Row) => ({
 export function entryDate(v: unknown): string {
   const today = new Date().toISOString().slice(0, 10);
   const d = String(v ?? "").trim() || today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime())) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime()) || new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) !== d) {
     throw new BadRequest("Dates must look like 2026-10-22.");
   }
   if (d > today) throw new BadRequest("The date cannot be in the future.");

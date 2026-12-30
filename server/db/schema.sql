@@ -8,7 +8,7 @@
 -- because MySQL allows many NULLs in a unique index but has no partial indexes.
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS feed_entries, health_events, weight_entries, flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
+DROP TABLE IF EXISTS environment_entries, feed_entries, health_events, weight_entries, flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
   expenses, password_resets, app_settings, unmatched_provider_payments, webhook_deliveries, payments,
   sale_items, sales, audit_events, location_pings, work_sessions, location_consents, kyc_profiles,
   api_tokens, employees;
@@ -482,3 +482,22 @@ CREATE TRIGGER flock_movements_no_update BEFORE UPDATE ON flock_movements FOR EA
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The flock ledger cannot be changed or deleted.';
 CREATE TRIGGER flock_movements_no_delete BEFORE DELETE ON flock_movements FOR EACH ROW
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The flock ledger cannot be changed or deleted.';
+
+-- Daily water and house conditions.
+CREATE TABLE IF NOT EXISTS environment_entries (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    flock_id INT NOT NULL,
+    record_date DATE NOT NULL,
+    water_l DECIMAL(12,2) NOT NULL,
+    temperature_c DECIMAL(5,2) NULL,
+    humidity_pct DECIMAL(5,2) NULL,
+    note VARCHAR(300) NOT NULL DEFAULT '',
+    recorded_by INT NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY environment_flock_day (flock_id, record_date),
+    CHECK (water_l >= 0),
+    CHECK (temperature_c BETWEEN -20 AND 70),
+    CHECK (humidity_pct BETWEEN 0 AND 100),
+    FOREIGN KEY (flock_id) REFERENCES flocks(id) ON DELETE RESTRICT,
+    FOREIGN KEY (recorded_by) REFERENCES employees(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;

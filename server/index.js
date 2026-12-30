@@ -18,6 +18,23 @@ async function ensureSchema() {
 // Tables added after the first release. Each is "create table if not exists", so this is safe to run
 // on every boot and on a brand-new database alike: it only fills in what the initial schema lacks.
 async function ensureNewTables() {
+  await runSqlFile(`CREATE TABLE IF NOT EXISTS environment_entries (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    flock_id INT NOT NULL,
+    record_date DATE NOT NULL,
+    water_l DECIMAL(12,2) NOT NULL,
+    temperature_c DECIMAL(5,2) NULL,
+    humidity_pct DECIMAL(5,2) NULL,
+    note VARCHAR(300) NOT NULL DEFAULT '',
+    recorded_by INT NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY environment_flock_day (flock_id, record_date),
+    CHECK (water_l >= 0),
+    CHECK (temperature_c BETWEEN -20 AND 70),
+    CHECK (humidity_pct BETWEEN 0 AND 100),
+    FOREIGN KEY (flock_id) REFERENCES flocks(id) ON DELETE RESTRICT,
+    FOREIGN KEY (recorded_by) REFERENCES employees(id) ON DELETE RESTRICT
+) ENGINE=InnoDB`);
   await runSqlFile(`
     CREATE TABLE IF NOT EXISTS feed_entries (
       id           BIGINT AUTO_INCREMENT PRIMARY KEY,

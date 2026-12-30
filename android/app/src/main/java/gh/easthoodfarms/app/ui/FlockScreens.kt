@@ -92,6 +92,7 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
             Text("${f.name}: ${f.birds} birds" + if (f.active) "" else ". Closed.", fontWeight = FontWeight.Bold)
             Text("Placed ${f.placedDate}." + if (f.breed.isNotBlank()) " Breed: ${f.breed}." else "")
             BigButton("Feed & efficiency", secondary = true) { vm.go(Screen.FlockFeedScreen(f.id)) }
+            BigButton("Water & house conditions", secondary = true) { vm.go(Screen.FlockEnvironmentScreen(f.id)) }
             BigButton("Vaccines & health", secondary = true) { vm.go(Screen.FlockHealthScreen(f.id)) }
             BigButton("Weight & growth", secondary = true) { vm.go(Screen.FlockWeightScreen(f.id)) }
             BigButton("Profit", secondary = true) { vm.go(Screen.FlockProfitScreen(f.id)) }
@@ -252,6 +253,45 @@ fun FlockFeedScreen(vm: AppViewModel, id: Long) {
             if (f.entries.isEmpty()) Text("No feed recorded yet.")
             f.entries.forEach { e ->
                 Text("${e.recordDate}: ${e.kg} kg" + (if (e.cost != "0.00") ", GHS ${e.cost}" else "") + if (e.note.isNotBlank()) " — ${e.note}" else "")
+            }
+        }
+    }
+}
+
+@Composable
+fun FlockEnvironmentScreen(vm: AppViewModel, id: Long) {
+    var water by rememberSaveable(id) { mutableStateOf("") }
+    var temperature by rememberSaveable(id) { mutableStateOf("") }
+    var humidity by rememberSaveable(id) { mutableStateOf("") }
+    var date by rememberSaveable(id) { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var note by rememberSaveable(id) { mutableStateOf("") }
+    LaunchedEffect(id) { vm.loadFlockEnvironment(id) }
+    val f = vm.flockEnvironment?.takeIf { it.flockId == id }
+    ScreenScaffold("Water & house conditions", vm) {
+        if (f == null) { Text("Loading..."); return@ScreenScaffold }
+        Text(f.flockName)
+        Text("Record the full day's water consumption once per flock. Enter temperature and humidity if measured.")
+        Section("Daily observation") {
+            Field("Date (year-month-day)", date, { date = it })
+            Field("Water consumed (litres)", water, { water = it }, KeyboardType.Decimal)
+            Field("Temperature (°C, optional)", temperature, { temperature = it }, KeyboardType.Decimal)
+            Field("Relative humidity (percent, optional)", humidity, { humidity = it }, KeyboardType.Decimal)
+            Field("Note (optional)", note, { note = it })
+            BigButton("Save observation", enabled = !vm.busy && water.isNotBlank()) {
+                vm.recordEnvironment(id, JSONObject().put("record_date", date).put("water_l", water)
+                    .put("temperature_c", temperature).put("humidity_pct", humidity).put("note", note)) {
+                    water = ""; temperature = ""; humidity = ""; note = ""
+                }
+            }
+        }
+        Section("Recent daily observations") {
+            if (f.entries.isEmpty()) Text("No observations recorded yet.")
+            f.entries.forEach { e ->
+                Text(e.date + ": " + e.water + " litres" +
+                    (if (e.mlPerBird.isNotBlank()) ", ${e.mlPerBird} ml per closing bird" else "") +
+                    (if (e.temperature.isNotBlank()) ", ${e.temperature} °C" else "") +
+                    (if (e.humidity.isNotBlank()) ", ${e.humidity}% humidity" else "") +
+                    (if (e.note.isNotBlank()) " — ${e.note}" else ""))
             }
         }
     }

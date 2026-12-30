@@ -34,6 +34,7 @@ import {
   approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
   recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "./lib/flocks.js";
+import { flockEnvironment, recordEnvironment } from "./lib/environment.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
 
@@ -179,10 +180,12 @@ export function createApp() {
   );
 
   // The CI build publishes a new APK here. Guarded by a shared release token, never a user login.
-  app.post("/api/v1/app-release/publish", apkUpload.single("apk"), (req, res) => {
-    const cleanup = () => { if (req.file) { try { fs.rmSync(req.file.path, { force: true }); } catch { /* ignore */ } } };
+  app.post("/api/v1/app-release/publish", (req, res, next) => {
     const token = String(req.headers["x-release-token"] ?? "");
-    if (!cfg().releaseToken || !timingSafeEqual(token, cfg().releaseToken)) { cleanup(); return res.status(404).json({ error: "Not found." }); }
+    if (!cfg().releaseToken || !timingSafeEqual(token, cfg().releaseToken)) return res.status(404).json({ error: "Not found." });
+    next();
+  }, apkUpload.single("apk"), (req, res) => {
+    const cleanup = () => { if (req.file) { try { fs.rmSync(req.file.path, { force: true }); } catch { /* ignore */ } } };
     if (!req.file) return res.status(400).json({ error: "No apk uploaded." });
     const code = Number.parseInt(String(req.body?.version_code ?? ""), 10);
     if (!Number.isInteger(code) || code <= 0) { cleanup(); return res.status(400).json({ error: "version_code must be a positive integer." }); }
@@ -295,6 +298,8 @@ export function createApp() {
     const days = cfg().apiTokenDays;
     const device = String(b.device_name ?? "").slice(0, 80);
     const expiresAt = await sql.begin(async (q) => {
+      const [current] = await q`select password_hash, role, is_active from farm.employees where id = ${user.id} for update`;
+      if (!current || !current.is_active || current.password_hash !== user.password_hash || current.role !== user.role) throw new RuleError("Account changed. Sign in again.", 401);
       await q`update farm.api_tokens set revoked_at = now() where employee_id = ${user.id} and revoked_at is null`;
       const [token] = await q`
         insert into farm.api_tokens (employee_id, key_hash, device_name, expires_at)
@@ -553,11 +558,13 @@ export function createApp() {
     if (role === "CASHIER") {
       const requested = Number(req.body?.reports_to);
       reportsTo = Number.isInteger(requested) ? requested : -1;
+      if (reportsTo === id) throw new BadRequest("A cashier cannot report to themselves.");
       const [mgr] = await sql`select id from farm.employees where id = ${reportsTo} and role = 'MANAGER' and is_active`;
       if (!mgr) throw new BadRequest("Choose the production manager this cashier will report to.");
     }
     await sql.begin(async (q) => {
       await q`update farm.employees set role = ${role}, reports_to = ${reportsTo} where id = ${id}`;
+      await q`update farm.api_tokens set revoked_at = now() where employee_id = ${id} and revoked_at is null`;
       await audit(q, req.user.id, "staff.role_changed", { targetType: "FarmEmployee", targetId: id, detail: { from: target.role, to: role }, ctx: ctxOf(req) });
     });
     res.json({ ok: true, role });
@@ -707,6 +714,9 @@ export function createApp() {
   route("get", "/flocks/:id/feed", MANAGERS, async (req, res) => res.json(await flockFeed(db(), Number(req.params.id))));
   route("post", "/flocks/:id/feed", MANAGERS, async (req, res) =>
     res.status(201).json({ id: await recordFeed(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
+  route("get", "/flocks/:id/environment", MANAGERS, async (req, res) => res.json(await flockEnvironment(db(), Number(req.params.id))));
+  route("post", "/flocks/:id/environment", MANAGERS, async (req, res) =>
+    res.status(201).json({ id: await recordEnvironment(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
   route("get", "/flocks/:id/health", MANAGERS, async (req, res) => res.json(await flockHealth(db(), Number(req.params.id))));
   route("post", "/flocks/:id/health", MANAGERS, async (req, res) =>
     res.status(201).json({ id: await recordHealth(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));

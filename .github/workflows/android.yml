@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -38,12 +40,12 @@ jobs:
       - name: Prepare signing key
         id: signing
         env:
-          EF_KEYSTORE_BASE64: ${{ secrets.EF_KEYSTORE_BASE64 }}
-          EF_KEYSTORE_PASSWORD: ${{ secrets.EF_KEYSTORE_PASSWORD }}
+          EF_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.EF_KEYSTORE_BASE64 || '' }}
+          EF_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.EF_KEYSTORE_PASSWORD || '' }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           publish=true
-          if [ -n "$EF_KEYSTORE_BASE64" ] && [ -n "$EF_KEYSTORE_PASSWORD" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ -n "$EF_KEYSTORE_BASE64" ] && [ -n "$EF_KEYSTORE_PASSWORD" ]; then
             # Strip anything that is not a base64 character, so line-wrapping or stray
             # whitespace introduced when the secret was pasted does not break decoding.
             printf '%s' "$EF_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$RUNNER_TEMP/easthood-farms.jks"
@@ -65,7 +67,7 @@ jobs:
       # (Settings > Secrets and variables > Actions > Variables) and it overrides the default.
       - name: Build debug APK
         env:
-          EF_KEYSTORE_PASSWORD: ${{ secrets.EF_KEYSTORE_PASSWORD }}
+          EF_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.EF_KEYSTORE_PASSWORD || '' }}
         run: |
           set +e
           base="${{ vars.API_BASE_URL }}"

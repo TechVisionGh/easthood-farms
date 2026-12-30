@@ -380,6 +380,16 @@ fun JSONObject.toFlockFeed(): FlockFeed {
     )
 }
 
+data class EnvironmentEntry(val id: Long, val date: String, val water: String, val temperature: String, val humidity: String, val mlPerBird: String, val note: String)
+data class FlockEnvironment(val flockId: Long, val flockName: String, val entries: List<EnvironmentEntry>)
+fun JSONObject.toFlockEnvironment(): FlockEnvironment {
+    val f = getJSONObject("flock")
+    return FlockEnvironment(f.getLong("id"), f.getString("name"), list("entries").map {
+        EnvironmentEntry(it.getLong("id"), it.optString("record_date"), it.optString("water_l"),
+            it.optString("temperature_c"), it.optString("humidity_pct"), it.optString("ml_per_bird"), it.optString("note"))
+    })
+}
+
 data class HealthEvent(val id: Long, val recordDate: String, val kind: String, val name: String, val cost: String, val nextDue: String, val dueSoon: Boolean, val note: String)
 data class FlockHealth(val flockName: String, val events: List<HealthEvent>)
 

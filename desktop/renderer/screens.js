@@ -850,6 +850,7 @@ function Flocks() {
     <${Grid}>${vm.flocks.map((f) => html`<${Card} key=${f.id} title=${`${f.name}: ${f.birds} birds${f.active ? "" : ". Closed."}`}>
       <p>Placed ${f.placed_date}.${f.breed ? ` Breed: ${f.breed}.` : ""}</p>
       <${Btn} secondary onClick=${() => V.go("FlockFeed", { id: f.id })}>Feed & efficiency<//>
+      <${Btn} secondary onClick=${() => V.go("FlockEnvironment", { id: f.id })}>Water & house conditions<//>
       <${Btn} secondary onClick=${() => V.go("FlockHealth", { id: f.id })}>Vaccines & health<//>
       <${Btn} secondary onClick=${() => V.go("FlockWeight", { id: f.id })}>Weight & growth<//>
       <${Btn} secondary onClick=${() => V.go("FlockProfit", { id: f.id })}>Profit<//>
@@ -895,6 +896,7 @@ function RecordFlocks() {
   const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
   const eggsTyped = (id) => eggKeys.reduce((n, k) => n + amount(of(id, k)), 0);
+  const projectedClosing = (f) => f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"));
   const filled = vm.flockDay.filter((f) => ["deaths", "culled", "sold", "added"].some((k) => whole(of(f.id, k)) > 0) || eggsTyped(f.id) > 0);
   return html`<${Page} title="Daily bird record">
     <p>${vm.isCeo ? "Your entries take effect straight away. Record each flock's birds and eggs separately below."
@@ -916,7 +918,7 @@ function RecordFlocks() {
       <${Field} label=${`${f.name} medium eggs`} mode="decimal" ...${bind(f.id, "eggs_medium")} />
       <${Field} label=${`${f.name} small eggs`} mode="decimal" ...${bind(f.id, "eggs_small")} />
       <${Field} label=${`${f.name} cracked or broken eggs`} mode="decimal" ...${bind(f.id, "eggs_cracked")} />
-      ${eggsTyped(f.id) > 0 && html`<p>Total eggs: ${two(eggsTyped(f.id))}.${f.closing > 0 ? ` Production rate: ${Math.round((eggsTyped(f.id) / (f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))) ) * 1000) / 10} percent.` : ""}</p>`}
+      ${eggsTyped(f.id) > 0 && html`<p>Total eggs: ${two(eggsTyped(f.id))}.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
       <p>Closing birds once approved: ${f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))}</p><//>`)}<//>
     <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
     <${Actions}><${Btn} enabled=${free() && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
@@ -955,6 +957,28 @@ function FlockFeed({ id }) {
     <h2>Recent feed</h2>
     ${f.entries.length === 0 && html`<p>No feed recorded yet.</p>`}
     <ul class="plain">${f.entries.map((e) => html`<li key=${e.id}>${e.record_date}: ${e.kg} kg${amount(e.cost) > 0 ? `, GHS ${e.cost}` : ""}${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
+function FlockEnvironment({ id }) {
+  useLoad(() => V.loadFlockEnvironment(id), [id]);
+  const [v, bind, , set] = useForm({ water_l: "", temperature_c: "", humidity_pct: "", record_date: today(), note: "" });
+  const f = vm.flockEnvironment?.flock?.id === id ? vm.flockEnvironment : null;
+  if (!f) return html`<${Page} title="Water & house conditions"><p>Loading...</p><//>`;
+  return html`<${Page} title=${`Water & conditions: ${f.flock.name}`}>
+    <p>Record the full day's water consumption once per flock, plus measured temperature and humidity if available. Zero water is a valid observation; missing measurements stay blank.</p>
+    <${Section} title="Daily observation">
+      <${Field} label="Date (year-month-day)" ...${bind("record_date")} />
+      <${Field} label="Water consumed (litres)" mode="decimal" ...${bind("water_l")} />
+      <${Field} label="Temperature (°C, optional)" mode="decimal" ...${bind("temperature_c")} />
+      <${Field} label="Relative humidity (percent, optional)" mode="decimal" ...${bind("humidity_pct")} />
+      <${Field} label="Note (optional)" ...${bind("note")} />
+      <${Btn} enabled=${free() && v.water_l.trim() !== "" && isDate(v.record_date)}
+        onClick=${async () => { if (await V.recordEnvironment(id, v)) set({ water_l: "", temperature_c: "", humidity_pct: "", note: "" }); }}>Save observation<//>
+    <//>
+    <h2>Recent daily observations</h2>
+    ${f.entries.length === 0 && html`<p>No observations recorded yet.</p>`}
+    <ul class="plain">${f.entries.map(e => html`<li key=${e.id}>${e.record_date}: ${e.water_l} litres${e.ml_per_bird ? `, ${e.ml_per_bird} ml per closing bird` : ""}${e.temperature_c ? `, ${e.temperature_c} °C` : ""}${e.humidity_pct ? `, ${e.humidity_pct}% humidity` : ""}${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
     <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
 }
 
@@ -1082,5 +1106,5 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
-  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
+  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };

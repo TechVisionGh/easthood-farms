@@ -63,6 +63,7 @@ sealed interface Screen {
     data object Flocks : Screen
     data object RecordFlocks : Screen
     data class FlockFeedScreen(val id: Long) : Screen
+    data class FlockEnvironmentScreen(val id: Long) : Screen
     data class FlockHealthScreen(val id: Long) : Screen
     data class FlockWeightScreen(val id: Long) : Screen
     data class FlockProfitScreen(val id: Long) : Screen
@@ -135,6 +136,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var flockDay by mutableStateOf<List<gh.easthoodfarms.app.data.FlockDay>>(emptyList())
         private set
     var flockFeed by mutableStateOf<gh.easthoodfarms.app.data.FlockFeed?>(null)
+        private set
+    var flockEnvironment by mutableStateOf<gh.easthoodfarms.app.data.FlockEnvironment?>(null)
         private set
     var flockHealth by mutableStateOf<gh.easthoodfarms.app.data.FlockHealth?>(null)
         private set
@@ -808,6 +811,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "Feed recorded."
     }
 
+    fun loadFlockEnvironment(id: Long) = guarded { flockEnvironment = api.flockEnvironment(id) }
+    fun recordEnvironment(id: Long, body: JSONObject, onSaved: () -> Unit) = guarded {
+        api.recordEnvironment(id, body)
+        onSaved()
+        message = "Water and conditions recorded."
+        flockEnvironment = api.flockEnvironment(id)
+    }
     fun loadFlockHealth(id: Long) = guarded { flockHealth = api.flockHealth(id) }
     fun recordHealth(id: Long, kind: String, name: String, cost: String, date: String, nextDue: String, note: String) = guarded {
         api.recordHealth(id, kind, name.trim(), cost.trim(), date.trim(), nextDue.trim(), note.trim())

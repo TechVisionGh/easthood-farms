@@ -449,7 +449,10 @@ test("health, weight, per-flock profit, and switching a manager up to general ma
   const sw = await api("POST", `staff/${manager.id}/role`, { token: ceo.token, json: { role: "CEO" } });
   assert.equal(sw.status, 200);
   assert.equal(sw.body.role, "CEO");
-  const made = await api("POST", "staff", { token: manager.token, json: { username: "gm2", password: "a-long-password-2", role: "CEO" } });
+  assert.equal((await api("GET", "me", { token: manager.token })).status, 401);
+  const relogin = await api("POST", "auth/login", { json: { username: manager.username, password: PASSWORD, role: "CEO" } });
+  assert.equal(relogin.status, 200);
+  const made = await api("POST", "staff", { token: relogin.body.token, json: { username: "gm2", password: "a-long-password-2", role: "CEO" } });
   assert.equal(made.status, 201);
   // A cashier cannot switch roles.
   const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
@@ -617,4 +620,27 @@ test("the developer sees and resolves unmatched payments; a cashier cannot", asy
   assert.equal(resolve.status, 200);
   const { cashier } = await readyCashier();
   assert.equal((await api("GET", "payments/unmatched", { token: cashier.token })).status, 403);
+});
+
+test("daily water: access, input validation, duplicate prevention and per-bird history", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER");
+  const created = await api("POST", "flocks", { token: ceo.token, json: { name: "Water house", birds: 100, placed_date: recentDate(3) } });
+  assert.equal(created.status, 201);
+  const route = `flocks/${created.body.id}/environment`;
+  const payload = {record_date: recentDate(1), water_l: "25.5", temperature_c: "31.2", humidity_pct: "75"};
+  assert.equal((await api("GET", route, { token: cashier.token })).status, 403);
+  assert.equal((await api("POST", route, { token: cashier.token, json: payload })).status, 403);
+  assert.equal((await api("POST", route, { token: manager.token, json: {...payload, humidity_pct: 101} })).status, 400);
+  assert.equal((await api("POST", route, { token: manager.token, json: {...payload, record_date: recentDate(4)} })).status, 400);
+  assert.equal((await api("POST", route, { token: manager.token, json: payload })).status, 201);
+  assert.equal((await api("POST", route, { token: manager.token, json: payload })).status, 409);
+  assert.equal((await api("POST", route, { token: manager.token, json: {record_date: recentDate(0), water_l: 0} })).status, 201);
+  const result = await api("GET", route, { token: ceo.token });
+  assert.equal(result.body.entries.length, 2);
+  assert.equal(result.body.entries[0].water_l, "0.00");
+  assert.equal(result.body.entries[0].temperature_c, "");
+  assert.equal(result.body.entries[1].ml_per_bird, "255");
+  assert.equal(result.body.entries[1].humidity_pct, "75.00");
 });

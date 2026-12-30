@@ -29,6 +29,7 @@ const host = (() => {
 })();
 if (!["localhost", "127.0.0.1"].includes(host)) throw new Error("Tests wipe the database, so they only run against localhost.");
 
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 initPool();
 const app = createApp();
 const server = app.listen(0);

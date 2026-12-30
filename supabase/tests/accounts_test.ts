@@ -340,3 +340,12 @@ t("managers clock in and out with location, and the CEO monitors them", async ()
   const after = await api("GET", `staff/${mgr.id}`, { token: ceo.token });
   assert.equal(after.body.on_shift, false);
 });
+
+Deno.test({name: "role changes revoke previous sessions", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  await resetDatabase();
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  assert.equal((await api("POST", `staff/${manager.id}/role`, {token: ceo.token, json: {role: "CASHIER", reports_to: manager.id}})).status, 400);
+  assert.equal((await api("POST", `staff/${manager.id}/role`, {token: ceo.token, json: {role: "CEO"}})).status, 200);
+  assert.equal((await api("GET", "me", {token: manager.token})).status, 401);
+}});

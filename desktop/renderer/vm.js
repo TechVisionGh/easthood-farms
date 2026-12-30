@@ -5,7 +5,7 @@ const EMPTY = {
   me: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
   expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
-  flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
+  flockEnvironment: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
 };
 
 export const vm = {
@@ -445,6 +445,12 @@ export const recordFeed = (id, kg, cost, date, note) => guarded(async () => {
   await post(`flocks/${id}/feed`, { kg: kg.trim(), cost: cost.trim(), record_date: date.trim(), note: note.trim() });
   set({ flockFeed: await get(`flocks/${id}/feed`) });
   say("Feed recorded.");
+});
+export const loadFlockEnvironment = (id) => guarded(async () => set({ flockEnvironment: await get(`flocks/${id}/environment`) }));
+export const recordEnvironment = (id, b) => guarded(async () => {
+  await post(`flocks/${id}/environment`, b);
+  set({ flockEnvironment: await get(`flocks/${id}/environment`) });
+  say("Water and conditions recorded.");
 });
 export const loadFlockHealth = (id) => guarded(async () => set({ flockHealth: await get(`flocks/${id}/health`) }));
 export const recordHealth = (id, b) => guarded(async () => {

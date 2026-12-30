@@ -93,3 +93,23 @@ t("the CEO's own record counts at once, and the flock report downloads", async (
   assert.equal(n, 2);
   await assert.rejects(() => sql`update farm.flock_movements set delta = 9`);
 });
+
+t("daily water is authorized, validated, deduplicated and normalized per closing bird", async () => {
+  const {manager, ceo, flockId} = await setup();
+  const cashier = await makePerson("CASHIER");
+  const route = `flocks/${flockId}/environment`;
+  const payload = {record_date: day(1), water_l: "510", temperature_c: "31.2", humidity_pct: "75"};
+  assert.equal((await api("GET", route, {token: cashier.token})).status, 403);
+  assert.equal((await api("POST", route, {token: cashier.token, json: payload})).status, 403);
+  assert.equal((await api("POST", route, {token: manager.token, json: {...payload, humidity_pct: 101}})).status, 400);
+  assert.equal((await api("POST", route, {token: manager.token, json: {...payload, record_date: day(11)}})).status, 400);
+  assert.equal((await api("POST", route, {token: manager.token, json: payload})).status, 201);
+  assert.equal((await api("POST", route, {token: manager.token, json: payload})).status, 409);
+  assert.equal((await api("POST", route, {token: manager.token, json: {record_date: day(0), water_l: 0}})).status, 201);
+  const result = await api("GET", route, {token: ceo.token});
+  assert.equal(result.body.entries.length, 2);
+  assert.equal(result.body.entries[0].water_l, "0.00");
+  assert.equal(result.body.entries[0].temperature_c, "");
+  assert.equal(result.body.entries[1].ml_per_bird, "255");
+  assert.equal(result.body.entries[1].humidity_pct, "75.00");
+});

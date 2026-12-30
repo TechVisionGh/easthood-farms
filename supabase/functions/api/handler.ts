@@ -29,6 +29,7 @@ import {
   approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
   recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "../_shared/flocks.ts";
+import { flockEnvironment, recordEnvironment } from "../_shared/environment.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
 import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
 
@@ -150,6 +151,8 @@ route("POST", "auth/login", "public", async ({ sql, ctx, body }) => {
   const expiresAt = await sql.begin(async (tx) => {
     const q = tx as unknown as Sql;
     // One active device per employee: signing in revokes the earlier tokens.
+    const [current] = await q`select password_hash, role, is_active from farm.employees where id = ${user.id} for update`;
+    if (!current || !current.is_active || current.password_hash !== user.password_hash || current.role !== user.role) throw new RuleError("Account changed. Sign in again.", 401);
     await q`update farm.api_tokens set revoked_at = now() where employee_id = ${user.id} and revoked_at is null`;
     const [token] = await q`
       insert into farm.api_tokens (employee_id, key_hash, device_name, expires_at)
@@ -532,12 +535,14 @@ route("POST", "staff/:id/role", CEO_ONLY, async ({ sql, user, ctx, params, body 
   if (role === "CASHIER") {
     const requested = Number(b.reports_to);
     reportsTo = Number.isInteger(requested) ? requested : -1;
+    if (reportsTo === id) throw new BadRequest("A cashier cannot report to themselves.");
     const [mgr] = await sql`select id from farm.employees where id = ${reportsTo} and role = 'MANAGER' and is_active`;
     if (!mgr) throw new BadRequest("Choose the production manager this cashier will report to.");
   }
   await sql.begin(async (tx) => {
     const q = tx as unknown as Sql;
     await q`update farm.employees set role = ${role}, reports_to = ${reportsTo} where id = ${id}`;
+    await q`update farm.api_tokens set revoked_at = now() where employee_id = ${id} and revoked_at is null`;
     await audit(q, user.id, "staff.role_changed", { targetType: "FarmEmployee", targetId: id, detail: { from: target.role, to: role }, ctx });
   });
   return json({ ok: true, role });
@@ -750,6 +755,9 @@ route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, p
 route("GET", "flocks/:id/feed", MANAGERS, async ({ sql, params }) => json(await flockFeed(sql, Number(params[0]))));
 route("POST", "flocks/:id/feed", MANAGERS, async ({ sql, user, ctx, params, body }) =>
   json({ id: await recordFeed(sql, user, Number(params[0]), await body(), ctx) }, 201));
+route("GET", "flocks/:id/environment", MANAGERS, async ({ sql, params }) => json(await flockEnvironment(sql, Number(params[0]))));
+route("POST", "flocks/:id/environment", MANAGERS, async ({ sql, user, ctx, params, body }) =>
+  json({ id: await recordEnvironment(sql, user, Number(params[0]), await body(), ctx) }, 201));
 route("GET", "flocks/:id/health", MANAGERS, async ({ sql, params }) => json(await flockHealth(sql, Number(params[0]))));
 route("POST", "flocks/:id/health", MANAGERS, async ({ sql, user, ctx, params, body }) =>
   json({ id: await recordHealth(sql, user, Number(params[0]), await body(), ctx) }, 201));
