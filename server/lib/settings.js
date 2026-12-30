@@ -15,9 +15,11 @@ export const SETTING_KEYS = {
   brevoApiKey: "brevo_api_key",
   emailSender: "email_sender",
   ceoEmail: "ceo_email",
+  gmailUser: "gmail_user",
+  gmailAppPassword: "gmail_app_password",
 };
 
-const SECRET_KEYS = [SETTING_KEYS.apiKey, SETTING_KEYS.webhookSecret, SETTING_KEYS.brevoApiKey];
+const SECRET_KEYS = [SETTING_KEYS.apiKey, SETTING_KEYS.webhookSecret, SETTING_KEYS.brevoApiKey, SETTING_KEYS.gmailAppPassword];
 
 async function stored(q) {
   const rows = await q`select \`key\`, value, is_secret, updated_at from farm.app_settings`;
@@ -120,18 +122,27 @@ export async function getEmailSettings(q = db()) {
     apiKey: await read(rows.get(SETTING_KEYS.brevoApiKey)),
     sender: await read(rows.get(SETTING_KEYS.emailSender)),
     ceoEmail: await read(rows.get(SETTING_KEYS.ceoEmail)),
+    gmailUser: await read(rows.get(SETTING_KEYS.gmailUser)),
+    gmailAppPassword: await read(rows.get(SETTING_KEYS.gmailAppPassword)),
   };
 }
 
 export async function emailStatus(q) {
+  const c = cfg();
   const rows = await stored(q);
   const keyRow = rows.get(SETTING_KEYS.brevoApiKey);
   const current = await getEmailSettings(q);
+  // Gmail saved in the app wins; otherwise the server's environment values are used.
+  const gmailUser = current.gmailUser || c.gmailUser;
+  const gmailSet = !!gmailUser && (!!current.gmailAppPassword || !!c.gmailAppPassword);
   return {
+    gmail_user: gmailUser,
+    gmail_ready: gmailSet,
+    gmail_source: current.gmailUser || current.gmailAppPassword ? "app" : (c.gmailUser && c.gmailAppPassword ? "server" : "none"),
     api_key: { set: !!current.apiKey, unreadable: !!keyRow && !current.apiKey, hint: current.apiKey ? `ends in ${current.apiKey.slice(-4)}` : "" },
     sender: current.sender,
     ceo_email: current.ceoEmail,
-    ready: !!current.apiKey && !!current.sender && !!current.ceoEmail,
+    ready: gmailSet || (!!current.apiKey && !!current.sender),
   };
 }
 
@@ -151,6 +162,16 @@ export async function saveEmailSettings(q, actorId, input, ctx) {
   if (ceo) {
     if (!EMAIL_RE.test(ceo)) throw new BadRequest("Enter your email address, for example name@gmail.com.");
     changes.push([SETTING_KEYS.ceoEmail, ceo, false]);
+  }
+  const gmailUser = cleaned(input.gmail_user).toLowerCase();
+  if (gmailUser) {
+    if (!EMAIL_RE.test(gmailUser)) throw new BadRequest("Enter the Gmail address that sends, for example name@gmail.com.");
+    changes.push([SETTING_KEYS.gmailUser, gmailUser, false]);
+  }
+  const gmailPass = cleaned(input.gmail_app_password).replace(/\s+/g, "");
+  if (gmailPass) {
+    if (gmailPass.length < 16) throw new BadRequest("The Google app password is 16 letters. Paste it again.");
+    changes.push([SETTING_KEYS.gmailAppPassword, gmailPass, true]);
   }
   if (changes.length === 0) throw new BadRequest("Nothing to save. Fill in at least one box.");
   const prepared = [];

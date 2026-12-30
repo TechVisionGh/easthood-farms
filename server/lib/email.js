@@ -12,16 +12,13 @@ export function setEmailSink(fn) {
   sink = fn ?? undefined;
 }
 
-let transporter;
-function gmailTransport() {
-  const c = cfg();
-  transporter ??= nodemailer.createTransport({
+function gmailTransport(user, pass) {
+  return nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 465,
     secure: true,
-    auth: { user: c.gmailUser, pass: c.gmailAppPassword.replace(/\s+/g, "") },
+    auth: { user, pass: String(pass).replace(/\s+/g, "") },
   });
-  return transporter;
 }
 
 const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
@@ -32,11 +29,15 @@ export async function sendEmail(q, to, subject, text) {
     return;
   }
   const c = cfg();
+  const s = await getEmailSettings(q);
 
-  if (c.gmailUser && c.gmailAppPassword) {
+  // Gmail saved in the app (Developer -> Email setup) wins; otherwise the server environment is used.
+  const gmailUser = s.gmailUser || c.gmailUser;
+  const gmailPass = s.gmailAppPassword || c.gmailAppPassword;
+  if (gmailUser && gmailPass) {
     try {
-      await gmailTransport().sendMail({
-        from: `"${c.emailSenderName}" <${c.gmailUser}>`,
+      await gmailTransport(gmailUser, gmailPass).sendMail({
+        from: `"${c.emailSenderName}" <${gmailUser}>`,
         to,
         subject,
         text,
@@ -44,7 +45,7 @@ export async function sendEmail(q, to, subject, text) {
     } catch (e) {
       const msg = String(e && e.message || "");
       if (/Invalid login|Username and Password not accepted|535/i.test(msg)) {
-        throw new ProviderError("Gmail rejected the address or app password. Check GMAIL_USER and GMAIL_APP_PASSWORD.");
+        throw new ProviderError("Gmail rejected the address or app password. Check them under Email setup.");
       }
       throw new ProviderError("Could not reach Gmail to send the email. Try again shortly.");
     }
@@ -52,7 +53,6 @@ export async function sendEmail(q, to, subject, text) {
   }
 
   // Brevo fallback.
-  const s = await getEmailSettings(q);
   if (!s.apiKey || !s.sender) {
     throw new ProviderError("Email is not set up yet. Add a Gmail app password (GMAIL_USER, GMAIL_APP_PASSWORD) or a Brevo key under Email setup.");
   }

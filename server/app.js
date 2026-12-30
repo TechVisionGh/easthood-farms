@@ -284,7 +284,9 @@ export function createApp() {
     if (await lockedOut(sql, username)) return res.status(429).json({ error: "Too many failed attempts. Try again later or ask your manager." });
     const [user] = await sql`select * from farm.employees where lower(username) = ${username}`;
     const passwordOk = await verifyPassword(password, user ? user.password_hash : await dummyHash());
-    if (!user || !passwordOk || !user.is_active || user.role !== role) {
+    // The owner (DEVELOPER) signs in through the CEO option, so staff never see a "Developer" choice.
+    const roleOk = !!user && (user.role === role || (user.role === "DEVELOPER" && role === "CEO"));
+    if (!user || !passwordOk || !user.is_active || !roleOk) {
       await audit(sql, null, "auth.login_failed", { detail: { username, role }, ctx });
       return res.status(401).json({ error: "Those details do not match an active account for that role." });
     }
