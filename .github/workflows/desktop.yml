@@ -74,8 +74,8 @@ jobs:
         run: |
           $setup = (Get-ChildItem dist/*Setup*.exe)[0].FullName
           Start-Process $setup -ArgumentList "/S" -Wait
-          $exe = "$env:LOCALAPPDATA/Programs/easthood-farms-desktop/Easthood Farms.exe"
-          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Easthood Farms.exe")[0].FullName }
+          $exe = "$env:LOCALAPPDATA/Programs/easthood-farms-desktop/Eastward Farms.exe"
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "Eastward Farms.exe")[0].FullName }
           $out = "$env:RUNNER_TEMP/self-test.json"
           Start-Process $exe -ArgumentList "--self-test","--out=$out" -Wait
           Get-Content $out
@@ -94,5 +94,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist/*Setup*.exe, dist/*.blockmap, dist/latest.yml | ForEach-Object FullName
-          gh release create "v1.0.${{ github.run_number }}" @files --target "${{ github.sha }}" --title "Easthood Farms for Windows 1.0.${{ github.run_number }}" --notes "Download the Setup file and run it. Installed copies offer this update by themselves."
+          gh release create "v1.0.${{ github.run_number }}" @files --target "${{ github.sha }}" --title "Eastward Farms for Windows 1.0.${{ github.run_number }}" --notes "Download the Setup file and run it. Installed copies offer this update by themselves."
           if ($LASTEXITCODE) { exit 1 }

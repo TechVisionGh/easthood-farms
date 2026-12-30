@@ -401,7 +401,7 @@ export async function claimMomoByTransactionId(
       const sale = await lockOpenSale(q, saleId, cashier, !!opts.credit);
       await expireStalePayments(q, saleId);
       const [used] = await q`select 1 as x from farm.payments where provider_transaction_id = ${transactionId}`;
-      if (used) throw new RuleError("That transaction ID has already been used in Easthood Farms.");
+      if (used) throw new RuleError("That transaction ID has already been used in Eastward Farms.");
       const [pending] = await q`select 1 as x from farm.payments where sale_id = ${saleId} and status = 'PENDING'`;
       if (pending) throw new RuleError("Another payment on this sale is still being checked.");
       const balance = await outstanding(q, sale);
@@ -418,7 +418,7 @@ export async function claimMomoByTransactionId(
       return { paymentId: payment.id, amount, saleRef: sale.reference };
     });
   } catch (e) {
-    if (isUniqueViolation(e)) throw new RuleError("That transaction ID has already been used in Easthood Farms.");
+    if (isUniqueViolation(e)) throw new RuleError("That transaction ID has already been used in Eastward Farms.");
     throw e;
   }
 

@@ -61,7 +61,7 @@ export function secretLabel(s) {
 }
 
 export function receiptText(sale) {
-  const lines = ["Easthood Farms receipt", `Sale ${sale.reference}`, prettyTime(sale.completed_at), ""];
+  const lines = ["Eastward Farms receipt", `Sale ${sale.reference}`, prettyTime(sale.completed_at), ""];
   for (const i of sale.items) lines.push(`${i.description}: ${i.quantity} x ${i.unit_price} = ${i.line_total}`);
   lines.push(`Total GHS ${sale.total}`);
   for (const p of sale.payments.filter((x) => x.status === "SUCCESSFUL")) {

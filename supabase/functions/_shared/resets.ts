@@ -66,7 +66,7 @@ export async function requestReset(q: Sql, username: string, role: string, ctx: 
     values (${user.id}, 'APPROVED', now() + make_interval(mins => ${CODE_MINUTES}::int), now()) returning id`;
   await q`update farm.password_resets set code_hash = ${await hashCode(row.id, code)} where id = ${row.id}`;
   try {
-    await sendEmail(q, ceoEmail, "Easthood Farms CEO password reset code",
+    await sendEmail(q, ceoEmail, "Eastward Farms CEO password reset code",
       `Someone asked to reset the CEO password for ${user.username}.\n\nYour code is: ${code}\n\n` +
       `It works for ${CODE_MINUTES} minutes. In the app, choose "I have a reset code", enter your username, ` +
       `this code and a new password.\n\nIf this was not you, ignore this message. Your password has not changed.`);
@@ -96,7 +96,7 @@ export async function approveReset(q: Sql, ceo: { id: number }, id: number, ctx:
   const { ceoEmail } = await getEmailSettings(q);
   if (!ceoEmail) throw new RuleError("Add your email address under Email setup first.");
   const code = newCode();
-  await sendEmail(q, ceoEmail, `Easthood Farms reset code for ${row.username}`,
+  await sendEmail(q, ceoEmail, `Eastward Farms reset code for ${row.username}`,
     `You approved a password reset for ${label(row)}.\n\nCode: ${code}\n\n` +
     `Give this code to ${row.full_name || row.username}. It works for ${CODE_MINUTES} minutes. ` +
     `In the app they choose "I have a reset code", then enter their username, this code and a new password.`);

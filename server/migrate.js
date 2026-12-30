@@ -5,5 +5,5 @@ import { runSqlFile, closePool } from "./db/sql.js";
 
 const schema = fs.readFileSync(new URL("./db/schema.sql", import.meta.url), "utf8");
 await runSqlFile(schema);
-console.log("Easthood Farms schema applied.");
+console.log("Eastward Farms schema applied.");
 await closePool();

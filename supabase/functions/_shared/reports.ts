@@ -147,7 +147,7 @@ export async function buildReport(
     const cash = parseCents(rec.cash) ?? 0;
     const momo = parseCents(rec.momo) ?? 0;
     const spent = spend.reduce((n, r) => n + (parseCents(r.n) ?? 0), 0);
-    out.push(line(["Easthood Farms summary", `${range.from} to ${range.to}`]));
+    out.push(line(["Eastward Farms summary", `${range.from} to ${range.to}`]));
     out.push(line(["MONEY RECEIVED", ""]));
     out.push(line(["Cash received", fmt(cash)]));
     out.push(line(["Mobile Money received", fmt(momo)]));

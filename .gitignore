@@ -14,3 +14,8 @@ build/
 *.apk
 deno.lock
 desktop/dist/
+
+# Local backend runtime (ported Node server)
+server/uploads/
+server/node_modules/
+server/.env

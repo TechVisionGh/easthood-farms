@@ -1,9 +1,9 @@
-# Easthood Farms Android app
+# Eastward Farms Android app
 
-Native Android (Kotlin, Jetpack Compose, minimum Android 8.0). It talks only to the Easthood Farms backend in `../supabase` (Supabase edge functions).
+Native Android (Kotlin, Jetpack Compose, minimum Android 8.0). It talks only to the Eastward Farms backend in `../supabase` (Supabase edge functions).
 
 ## Status
-The app compiles and builds an APK. It has not been tested on a real phone yet under the Easthood Farms name. Test it on a phone before giving it to staff, especially location tracking on the Android versions your cashiers use.
+The app compiles and builds an APK. It has not been tested on a real phone yet under the Eastward Farms name. Test it on a phone before giving it to staff, especially location tracking on the Android versions your cashiers use.
 
 ## Build the APK without installing anything (GitHub)
 1. The repository already contains the workflow at `.github/workflows/android.yml`.
@@ -23,7 +23,7 @@ The debug APK is fine for your own staff. For Google Play you need a signed rele
 ## Location tracking: what it does and does not do
 - Records a point about every 2 minutes while clocked in, through a foreground service with a notification. Points wait in encrypted storage when there is no signal and upload later with their original times.
 - Stops at clock-out, when consent is withdrawn, or when the session ends.
-- The phone's battery saver or an aggressive manufacturer setting (common on some Android brands) can still stop it; the manager then sees a gap. Ask staff to exclude Easthood Farms from battery optimisation.
+- The phone's battery saver or an aggressive manufacturer setting (common on some Android brands) can still stop it; the manager then sees a gap. Ask staff to exclude Eastward Farms from battery optimisation.
 - A cashier can turn off location in Android settings; the manager sees "Location blocked on the phone" rather than silence.
 - Positions can be spoofed with mock-location apps. Treat them as evidence to review.
 

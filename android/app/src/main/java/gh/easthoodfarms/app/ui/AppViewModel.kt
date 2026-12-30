@@ -220,7 +220,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val info = update ?: return
         if (updating) return
         if (!gh.easthoodfarms.app.data.Updater.canInstall(ctx)) {
-            updateStatus = "First allow Easthood Farms to install updates. Turn on the switch on the page that opens, then come back and press Update now again."
+            updateStatus = "First allow Eastward Farms to install updates. Turn on the switch on the page that opens, then come back and press Update now again."
             gh.easthoodfarms.app.data.Updater.openInstallPermission(ctx)
             return
         }
@@ -390,7 +390,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clockIn() = guarded {
         val pos = currentPosition(app)
-            ?: throw ApiException(0, "Your location could not be read. Turn on location and allow it for Easthood Farms, then try again.")
+            ?: throw ApiException(0, "Your location could not be read. Turn on location and allow it for Eastward Farms, then try again.")
         update(api.clockIn(pos.latitude, pos.longitude))
         message = "You are clocked in."
         if (me?.isCashier == true) {

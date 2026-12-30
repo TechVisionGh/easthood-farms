@@ -43,13 +43,13 @@ const shot = async (name) => { if (shots) { await page.waitForTimeout(250);
 async function step(name, fn) { process.stdout.write(`${name} ... `); await fn(); console.log("ok"); }
 
 async function signIn(role, username, password = PASSWORD) {
-  await heading("Easthood Farms");
+  await heading("Eastward Farms");
   await page.getByRole("radio", { name: role, exact: true }).check();
   await fill("Username", username);
   await fill("Password", password);
   await click("Sign in");
 }
-const signOut = async () => { await click("Sign out"); await heading("Easthood Farms"); };
+const signOut = async () => { await click("Sign out"); await heading("Eastward Farms"); };
 
 async function main() {
   const r = await fetch(`${HOST}/api/v1/bootstrap/`, {
@@ -59,7 +59,7 @@ async function main() {
   await open();
 
   await step("sign in: wrong password is explained and spoken, heading has focus", async () => {
-    await heading("Easthood Farms");
+    await heading("Eastward Farms");
     assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1");
     await shot("01-sign-in");
     await signIn("CEO", "boss", "wrong-password");
@@ -288,14 +288,14 @@ async function main() {
     await page.keyboard.press("Enter");
     await notice("Cash recorded. Sale paid.");
     await click("Open receipt");
-    await see("Easthood Farms receipt");
+    await see("Eastward Farms receipt");
     await click("Save receipt as a file");
     await notice("Receipt saved");
     const saved = fs.readFileSync(path.join(saves, fs.readdirSync(saves).find((f) => f.startsWith("receipt-EF-"))), "utf8");
     assert.match(saved, /Total GHS 113\.75\r\nCash: GHS 113\.75 \(received 120\.00, change 6\.25\)/);
     await click("Copy receipt to share");
     await notice("Receipt copied");
-    assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /Easthood Farms receipt/);
+    assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /Eastward Farms receipt/);
     await shot("07-receipt");
     await click("Back to POS");
   });
@@ -369,7 +369,7 @@ async function main() {
       await page.getByRole("main").getByRole("button", { name, exact: true }).and(page.locator(":not([aria-disabled])")).click();
       await assertSoon(() => fs.readdirSync(saves).length === before + 1, name);
     }
-    assert.match(fs.readFileSync(path.join(saves, fs.readdirSync(saves).find((f) => f.includes("summary"))), "utf8"), /Easthood Farms summary/);
+    assert.match(fs.readFileSync(path.join(saves, fs.readdirSync(saves).find((f) => f.includes("summary"))), "utf8"), /Eastward Farms summary/);
     await shot("09-reports");
     await menu("CEO home");
     await shot("10-ceo-home");
@@ -423,7 +423,7 @@ async function main() {
     await fetch(`${HOST}/api/v1/auth/login/`, { method: "POST", body: JSON.stringify({ username: "boss", password: PASSWORD, role: "CEO" }) });
     await menu("Team and accounts");
     await notice("Your session ended. Please sign in again.");
-    await heading("Easthood Farms");
+    await heading("Eastward Farms");
   });
 
   await step("the desktop app used every server feature the Android app uses", async () => {

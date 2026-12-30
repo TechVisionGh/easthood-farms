@@ -1,4 +1,4 @@
--- Easthood Farms schema.
+-- Eastward Farms schema.
 -- Everything lives in the private schema "farm", which Supabase does NOT expose through its public
 -- data API. Row Level Security is also switched on for every table and nothing is granted to the
 -- API roles (anon, authenticated), so a leaked anon key cannot read staff, KYC or sales data.

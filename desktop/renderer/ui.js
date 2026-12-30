@@ -4,13 +4,13 @@ import * as V from "./vm.js";
 const { vm } = V;
 
 export const Logo = ({ size, described }) =>
-  html`<img src="logo.svg" width=${size} height=${size} alt=${described ? "Easthood Farms logo" : ""} />`;
+  html`<img src="logo.svg" width=${size} height=${size} alt=${described ? "Eastward Farms logo" : ""} />`;
 
 /** The page of one screen. The heading takes focus when the screen opens, so a screen reader says where you are. */
 export function Page({ title, showBack = true, children }) {
   const h1 = useRef();
   useEffect(() => { h1.current.focus({ preventScroll: true }); scrollTo(0, 0); }, []);
-  useEffect(() => { document.title = `${title} - Easthood Farms`; }, [title]);
+  useEffect(() => { document.title = `${title} - Eastward Farms`; }, [title]);
   return html`<main>
     <header class="bar">
       ${showBack && html`<button class="link" onClick=${V.back}>Back</button>`}
@@ -28,7 +28,7 @@ function Notices() {
     ${vm.message && html`<div class="notice"><p>Notice: ${vm.message}</p>
       <button class="link" onClick=${() => { V.clearMessage(); document.querySelector("h1")?.focus(); }}>Dismiss notice</button></div>`}
     ${u?.info && html`<section class="notice update" aria-label="Update">
-      <h2>A new version of Easthood Farms is ready (${u.info.version}).</h2>
+      <h2>A new version of Eastward Farms is ready (${u.info.version}).</h2>
       ${u.status && html`<p>${u.status}</p>`}
       <${Btn} enabled=${!u.working} onClick=${V.startUpdate}>${u.working ? "Updating" : "Update now"}<//>
     </section>`}`;

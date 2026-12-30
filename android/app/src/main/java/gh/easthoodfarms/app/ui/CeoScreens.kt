@@ -218,7 +218,7 @@ fun UnmatchedScreen(vm: AppViewModel) {
     val open = vm.unmatched.filter { !it.resolved }
 
     ScreenScaffold("Unmatched payments", vm) {
-        Text("Money Pay and Claim reported that Easthood Farms did not count as a sale. None of it is counted as revenue until you settle it.")
+        Text("Money Pay and Claim reported that Eastward Farms did not count as a sale. None of it is counted as revenue until you settle it.")
         if (open.isEmpty() && !vm.busy) Text("Nothing waiting. Every payment is accounted for.")
         open.forEach { p ->
             Card(Modifier.fillMaxWidth()) {

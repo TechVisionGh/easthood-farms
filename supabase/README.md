@@ -1,4 +1,4 @@
-# Easthood Farms backend on Supabase
+# Eastward Farms backend on Supabase
 
 PostgreSQL database plus two edge functions (Deno / TypeScript). No server to run or patch.
 

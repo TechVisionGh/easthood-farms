@@ -64,7 +64,7 @@ object AppLock {
                 onFail("Not unlocked: $errString. Press Unlock to try again.")
         }
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Easthood Farms")
+            .setTitle("Unlock Eastward Farms")
             .setSubtitle("Use your fingerprint or your phone screen lock")
             .setAllowedAuthenticators(AUTH)
             .build()
@@ -122,7 +122,7 @@ object Haptics {
 fun EfLogo(size: Dp, described: Boolean = false) {
     Image(
         painter = painterResource(R.drawable.ic_logo),
-        contentDescription = if (described) "Easthood Farms logo" else null,
+        contentDescription = if (described) "Eastward Farms logo" else null,
         modifier = Modifier.size(size),
     )
 }
@@ -139,7 +139,7 @@ fun LockScreen(vm: AppViewModel) {
         AppLock.prompt(activity, onSuccess = { note = null; vm.unlock() }, onFail = { note = it })
     }
     LaunchedEffect(Unit) { if (bioAvailable) ask() }
-    ScreenScaffold("Easthood Farms is locked", vm, showBack = false) {
+    ScreenScaffold("Eastward Farms is locked", vm, showBack = false) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { EfLogo(96.dp, described = true) }
         if (bioAvailable) Text("Use your fingerprint or your phone screen lock to open the app.")
         if (hasPin) {
@@ -185,7 +185,7 @@ fun AppLockToggle(vm: AppViewModel) {
 
 @Composable
 fun StartingScreen(vm: AppViewModel) {
-    ScreenScaffold("Easthood Farms", vm, showBack = false) {
+    ScreenScaffold("Eastward Farms", vm, showBack = false) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { EfLogo(96.dp, described = true) }
         Text("Opening your account. Please wait a moment.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }

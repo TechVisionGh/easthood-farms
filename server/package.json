@@ -1,7 +1,7 @@
 {
   "name": "easthood-farms-server",
   "version": "1.0.0",
-  "description": "Easthood Farms backend: Node + MySQL API for the Android and desktop apps",
+  "description": "Eastward Farms backend: Node + MySQL API for the Android and desktop apps",
   "type": "module",
   "main": "index.js",
   "engines": {

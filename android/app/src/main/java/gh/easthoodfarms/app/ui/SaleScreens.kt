@@ -253,7 +253,7 @@ fun ReceiptScreen(vm: AppViewModel, id: Long) {
             return@ScreenScaffold
         }
         val text = buildString {
-            appendLine("Easthood Farms receipt")
+            appendLine("Eastward Farms receipt")
             appendLine("Sale ${sale.reference}")
             appendLine(prettyTime(sale.completedAt))
             appendLine()
@@ -265,7 +265,7 @@ fun ReceiptScreen(vm: AppViewModel, id: Long) {
                 appendLine()
             }
         }
-        Section("Easthood Farms receipt") {
+        Section("Eastward Farms receipt") {
             Text(text)
         }
         BigButton("Share receipt") {

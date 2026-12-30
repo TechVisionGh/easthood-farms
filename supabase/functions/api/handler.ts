@@ -572,7 +572,7 @@ route("POST", "settings/email/test", CEO_ONLY, async ({ sql }) => {
   const { ceoEmail } = await getEmailSettings(sql);
   if (!ceoEmail) return json({ ok: false, message: "Save your email address first." });
   try {
-    await sendEmail(sql, ceoEmail, "Easthood Farms test email", "This is a test. Email from Easthood Farms is working.");
+    await sendEmail(sql, ceoEmail, "Eastward Farms test email", "This is a test. Email from Eastward Farms is working.");
   } catch (e) {
     if (e instanceof ProviderError) return json({ ok: false, message: e.message });
     throw e;

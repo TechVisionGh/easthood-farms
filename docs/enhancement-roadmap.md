@@ -1,4 +1,4 @@
-# Easthood Farms enhancement programme
+# Eastward Farms enhancement programme
 
 This plan distinguishes existing backend functions from features still needing Android screens or live validation. Do not enable new money-handling workflows without database tests and a real-device acceptance test.
 

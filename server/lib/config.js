@@ -73,7 +73,7 @@ export function cfg() {
     // Email. Gmail SMTP is the default sender (about 500 messages a day); Brevo stays available.
     gmailUser: env("GMAIL_USER"),
     gmailAppPassword: env("GMAIL_APP_PASSWORD"),
-    emailSenderName: env("EMAIL_SENDER_NAME", "Easthood Farms"),
+    emailSenderName: env("EMAIL_SENDER_NAME", "Eastward Farms"),
 
     requireKycApprovedForPos: bool("REQUIRE_KYC_APPROVED_FOR_POS", true),
     requireLocationForShift: bool("REQUIRE_LOCATION_FOR_SHIFT", true),

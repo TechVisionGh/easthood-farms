@@ -90,7 +90,7 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk easthood-farms.apk
           gh release delete latest-apk --yes --cleanup-tag || true
-          gh release create latest-apk easthood-farms.apk --title "Easthood Farms test APK" --notes "Debug build for testing. Built from commit ${GITHUB_SHA::7}." --prerelease
+          gh release create latest-apk easthood-farms.apk --title "Eastward Farms test APK" --notes "Debug build for testing. Built from commit ${GITHUB_SHA::7}." --prerelease
 
       # In-app updates: upload the APK to the public "apk" bucket through the app-release function,
       # then publish latest.json. The app reads it and offers "Update now". Needs the secret EF_RELEASE_TOKEN.

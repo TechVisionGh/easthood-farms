@@ -30,7 +30,7 @@ function Side() {
   const items = menu();
   const current = [...names].reverse().find((n) => items.some(([i]) => i === n));
   return html`<div class="side">
-    <div class="brand"><${Logo} size="44" /><strong>Easthood Farms</strong></div>
+    <div class="brand"><${Logo} size="44" /><strong>Eastward Farms</strong></div>
     <nav aria-label="Main"><ul>${items.map(([name, label]) => html`<li key=${name}>
       <button aria-current=${current === name ? "page" : undefined} onClick=${() => V.jump(name)}>${label}</button></li>`)}</ul></nav>
     <div class="who">
@@ -54,14 +54,14 @@ function App() {
   const [, bump] = useState(0);
   useEffect(() => { V.onChange(() => bump((n) => n + 1)); bump((n) => n + 1); }, []);
   useEffect(() => (vm.message ? speak("say", vm.message, 350) : undefined), [vm.messageSeq]);
-  useEffect(() => (vm.update?.info ? speak("status", `A new version of Easthood Farms is ready. Find the Update now button near the top of the screen.`, 1500) : undefined), [vm.update?.info?.version]);
+  useEffect(() => (vm.update?.info ? speak("status", `A new version of Eastward Farms is ready. Find the Update now button near the top of the screen.`, 1500) : undefined), [vm.update?.info?.version]);
   useEffect(() => (vm.update?.status ? speak("status", vm.update.status, 100) : undefined), [vm.update?.status]);
   // If something takes more than a moment, say so, so the screen never feels frozen.
   useEffect(() => (vm.busy > 0 ? speak("status", "Please wait, working.", 900) : undefined), [vm.busy > 0]);
   // When the control a person just used disappears (an approved card, for example), put focus back on the heading.
   useEffect(() => { if (document.activeElement === document.body && vm.busy === 0) document.querySelector("h1")?.focus({ preventScroll: true }); });
 
-  if (!vm.boot) return html`<main class="center"><p role="status">Opening Easthood Farms.</p></main>`;
+  if (!vm.boot) return html`<main class="center"><p role="status">Opening Eastward Farms.</p></main>`;
   if (vm.locked) return html`<div class="shell solo" key="locked"><${Locked} /></div>`;
   if (vm.starting) return html`<div class="shell solo" key="starting"><${Starting} /></div>`;
   const { name, key, ...args } = vm.screen;

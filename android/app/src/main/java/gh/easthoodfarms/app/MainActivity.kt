@@ -92,7 +92,7 @@ private fun AppRoot(vm: AppViewModel) {
             if (code != null) {
                 gh.easthoodfarms.app.ui.Haptics.buzz(ctx)
                 delay(350)
-                speak("A new version of Easthood Farms is ready. Find the Update now button near the top of the screen.")
+                speak("A new version of Eastward Farms is ready. Find the Update now button near the top of the screen.")
             }
         }
     }
@@ -119,7 +119,7 @@ private fun AppRoot(vm: AppViewModel) {
     // Ask once, after sign-in, for permission to show notifications (Android 13 and later).
     val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted -> if (!granted) vm.say("Notifications are off, so alerts will not appear when the app is closed. You can allow them in Android settings, under Apps, Easthood Farms, Notifications.") }
+    ) { granted -> if (!granted) vm.say("Notifications are off, so alerts will not appear when the app is closed. You can allow them in Android settings, under Apps, Eastward Farms, Notifications.") }
     LaunchedEffect(vm.me?.userId) {
         if (vm.me != null && !gh.easthoodfarms.app.Alerts.canNotify(ctx)) {
             val prefs = gh.easthoodfarms.app.Alerts.prefs(ctx)

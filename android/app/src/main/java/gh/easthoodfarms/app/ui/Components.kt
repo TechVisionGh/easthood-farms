@@ -189,7 +189,7 @@ fun UpdateCard(vm: AppViewModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "A new version of Easthood Farms is ready (build ${info.code}).",
+                "A new version of Eastward Farms is ready (build ${info.code}).",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() },
             )

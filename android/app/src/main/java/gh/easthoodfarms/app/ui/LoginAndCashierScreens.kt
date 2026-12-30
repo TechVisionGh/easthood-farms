@@ -39,7 +39,7 @@ fun LoginScreen(vm: AppViewModel) {
     var username by rememberSaveable { mutableStateOf(prefs.getString("last_username", "") ?: "") }
     var password by rememberSaveable { mutableStateOf("") }
 
-    ScreenScaffold("Easthood Farms", vm, showBack = false) {
+    ScreenScaffold("Eastward Farms", vm, showBack = false) {
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
@@ -111,7 +111,7 @@ fun CashierHomeScreen(vm: AppViewModel) {
                 "clockin" -> vm.clockIn()
             }
         } else {
-            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Easthood Farms, Permissions, and allow Location.")
+            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow Location.")
         }
         pending = ""
     }
@@ -182,7 +182,7 @@ fun MyShiftSection(vm: AppViewModel) {
                 "clockin" -> vm.clockIn()
             }
         } else {
-            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Easthood Farms, Permissions, and allow Location.")
+            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow Location.")
         }
         pending = ""
     }

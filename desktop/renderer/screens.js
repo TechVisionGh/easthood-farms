@@ -19,7 +19,7 @@ function Login() {
   const b = vm.boot ?? {};
   const [v, bind, , set] = useForm({ username: b.lastUsername ?? "", password: "", role: b.lastRole ?? "CASHIER" });
   const ready = free() && v.username.trim() && v.password && b.configured;
-  return html`<${Page} title="Easthood Farms" showBack=${false}>
+  return html`<${Page} title="Eastward Farms" showBack=${false}>
     <div class="narrow">
       <div class="center"><${Logo} size="112" described /><p>Poultry farm sales and records</p></div>
       ${!b.configured && html`<p class="error">This build has no server address yet. Rebuild the app with your backend address (see README).</p>`}
@@ -343,7 +343,7 @@ function Receipt({ id }) {
   if (sale?.status !== "PAID") return html`<${Page} title="Receipt"><p>Receipts are available for paid sales only.</p><//>`;
   const text = receiptText(sale);
   return html`<${Page} title="Receipt">
-    <section class="card receipt" aria-label="Easthood Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
+    <section class="card receipt" aria-label="Eastward Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
     <${Actions}>
       <${Btn} onClick=${V.print}>Print receipt<//>
       <${Btn} secondary onClick=${() => V.copy(text, "Receipt copied. Paste it into WhatsApp, a text message or an email.")}>Copy receipt to share<//>
@@ -554,7 +554,7 @@ function Unmatched() {
   const open = vm.unmatched.filter((p) => !p.resolved);
   const settled = vm.unmatched.length - open.length;
   return html`<${Page} title="Unmatched payments">
-    <p>Money Pay and Claim reported that Easthood Farms did not count as a sale. None of it is counted as revenue until you settle it.</p>
+    <p>Money Pay and Claim reported that Eastward Farms did not count as a sale. None of it is counted as revenue until you settle it.</p>
     ${open.length === 0 && free() && html`<p>Nothing waiting. Every payment is accounted for.</p>`}
     <${Grid}>${open.map((p) => html`<${Card} key=${p.id} title=${reasonLabel(p.reason)}>
       <p>Amount: GHS ${p.amount ?? "unknown"}</p>
@@ -885,7 +885,7 @@ export function Locked() {
   const hello = async () => { setAsking(true); setNote(null); setNote(await V.unlock()); setAsking(false); };
   const enterPin = async () => { setAsking(true); setNote(null); const m = await V.unlockPin(pin); setPin(""); setNote(m); setAsking(false); };
   useLoad(() => { if (vm.helloAvailable) return hello(); });
-  return html`<${Page} title="Easthood Farms is locked" showBack=${false}><div class="narrow">
+  return html`<${Page} title="Eastward Farms is locked" showBack=${false}><div class="narrow">
     <div class="center"><${Logo} size="96" described /></div>
     ${vm.helloAvailable && html`<p>Use Windows Hello (your fingerprint, face or PIN) to open the app.</p>`}
     ${vm.hasPin && html`<div>
@@ -896,7 +896,7 @@ export function Locked() {
     <p role="status">${note}</p>
     <${Actions}>${vm.helloAvailable && html`<${Btn} enabled=${!asking} onClick=${hello}>Use Windows Hello<//>`}<${Btn} secondary onClick=${V.logout}>Sign out<//><//></div><//>`;
 }
-export const Starting = () => html`<${Page} title="Easthood Farms" showBack=${false}>
+export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${false}>
   <div class="center"><${Logo} size="96" described /><p role="status">Opening your account. Please wait a moment.</p></div><//>`;
 
 export const SCREENS = {

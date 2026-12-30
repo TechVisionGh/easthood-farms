@@ -141,13 +141,22 @@ export async function submitRequest(q, user, b, ctx) {
   const [product] = Number.isInteger(productId) ? await q`select id from farm.products where id = ${productId}` : [];
   if (!product) throw new BadRequest("Choose a product from the list.");
   const date = entryDate(b.date);
-  const [row] = await q`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date)
-    values (${productId}, ${kind}, ${fmt(qty)}, ${note}, ${user.id}, ${date}) returning id`;
-  await audit(q, user.id, "stock.requested", {
-    targetType: "StockRequest", targetId: row.id, detail: { kind, quantity: fmt(qty), product_id: productId }, ctx,
+  // Managers, the CEO and the owner load stock directly: the entry takes effect at once, with no CEO
+  // approval (still audited). Insert and apply happen in one transaction, so an invalid write-off
+  // (more than is on hand) rolls back and leaves no stray request.
+  const autoApply = user.role === "CEO" || user.role === "DEVELOPER" || user.role === "MANAGER";
+  return await q.begin(async (t) => {
+    const [row] = await t`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date)
+      values (${productId}, ${kind}, ${fmt(qty)}, ${note}, ${user.id}, ${date}) returning id`;
+    await audit(t, user.id, "stock.requested", {
+      targetType: "StockRequest", targetId: row.id, detail: { kind, quantity: fmt(qty), product_id: productId }, ctx,
+    });
+    if (autoApply) {
+      await t`select id from farm.products where id = ${productId} for update`;
+      await applyRequest(t, { id: row.id, product_id: productId, kind, quantity: fmt(qty), note, record_date: date }, undefined, user.id, ctx);
+    }
+    return row.id;
   });
-  if (user.role === "CEO" || user.role === "DEVELOPER") await approveRequest(q, user, row.id, undefined, ctx);
-  return row.id;
 }
 
 export async function listRequests(q, user) {
@@ -164,26 +173,32 @@ export async function listRequests(q, user) {
   return rows.map(requestJson);
 }
 
+/** Turns an approved request into a stock movement, inside an existing transaction. The product row
+ *  must already be locked for update by the caller. */
+async function applyRequest(t, r, counted, actorId, ctx) {
+  const asked = parseCents(r.quantity) ?? 0;
+  const qty = counted === undefined || counted === null || counted === "" ? asked : positiveQty(counted, "counted quantity");
+  let delta = qty;
+  if (r.kind === "WRITE_OFF") {
+    if (qty > (await onHand(t, r.product_id))) throw new RuleError("That is more than the stock on hand.");
+    delta = -qty;
+  }
+  const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
+    values (${r.product_id}, ${fmt(delta)}, ${r.kind === "RECEIVE" ? "RECEIVED" : "WRITE_OFF"}, ${r.id}, ${actorId}, ${r.note}, ${isoDay(r.record_date)}) returning id`;
+  await t`update farm.stock_requests set status = 'APPROVED', decided_by = ${actorId}, decided_at = now(),
+          approved_quantity = ${fmt(qty)} where id = ${r.id}`;
+  await audit(t, actorId, "stock.approved", {
+    targetType: "StockRequest", targetId: r.id, detail: { requested: fmt(asked), approved: fmt(qty), movement: String(m.id) }, ctx,
+  });
+}
+
 export async function approveRequest(q, ceo, id, counted, ctx) {
   await q.begin(async (t) => {
     const [r] = await t`select * from farm.stock_requests where id = ${id} for update`;
     if (!r) throw new NotFound();
     if (r.status !== "PENDING") throw new RuleError("That request has already been decided.");
     await t`select id from farm.products where id = ${r.product_id} for update`;
-    const asked = parseCents(r.quantity) ?? 0;
-    const qty = counted === undefined || counted === null || counted === "" ? asked : positiveQty(counted, "counted quantity");
-    let delta = qty;
-    if (r.kind === "WRITE_OFF") {
-      if (qty > (await onHand(t, r.product_id))) throw new RuleError("That is more than the stock on hand.");
-      delta = -qty;
-    }
-    const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
-      values (${r.product_id}, ${fmt(delta)}, ${r.kind === "RECEIVE" ? "RECEIVED" : "WRITE_OFF"}, ${id}, ${ceo.id}, ${r.note}, ${isoDay(r.record_date)}) returning id`;
-    await t`update farm.stock_requests set status = 'APPROVED', decided_by = ${ceo.id}, decided_at = now(),
-            approved_quantity = ${fmt(qty)} where id = ${id}`;
-    await audit(t, ceo.id, "stock.approved", {
-      targetType: "StockRequest", targetId: id, detail: { requested: fmt(asked), approved: fmt(qty), movement: String(m.id) }, ctx,
-    });
+    await applyRequest(t, r, counted, ceo.id, ctx);
   });
 }
 

@@ -147,7 +147,7 @@ class TrackingService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Easthood Farms shift")
+            .setContentTitle("Eastward Farms shift")
             .setContentText("Your location is shared with your manager while you are clocked in.")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)

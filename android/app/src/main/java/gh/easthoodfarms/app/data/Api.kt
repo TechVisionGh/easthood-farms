@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val status: Int, message: String) : Exception(message)
 
-/** Thin wrapper over the Easthood Farms backend. Every path ends with a slash, as the server expects. */
+/** Thin wrapper over the Eastward Farms backend. Every path ends with a slash, as the server expects. */
 class Api(
     private val tokens: TokenStore,
     private val onUnauthorized: () -> Unit,

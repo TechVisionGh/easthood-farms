@@ -1,4 +1,4 @@
-// Talks to the Easthood Farms backend. It runs in the main process, so the page never holds the sign-in token.
+// Talks to the Eastward Farms backend. It runs in the main process, so the page never holds the sign-in token.
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }

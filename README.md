@@ -1,6 +1,6 @@
-<img src="brand/logo.svg" width="96" alt="Easthood Farms logo: a hen facing east under a golden sunrise arch">
+<img src="brand/logo.svg" width="96" alt="Eastward Farms logo: a hen facing east under a golden sunrise arch">
 
-# Easthood Farms
+# Eastward Farms
 
 Poultry farm sales, stock, birds and staff records: cash and Mobile Money (Pay and Claim) at the till, credit customers, daily stock and flock records approved by the CEO, expenses, reports, cashier KYC, and shift and location tracking.
 
@@ -13,7 +13,7 @@ Poultry farm sales, stock, birds and staff records: cash and Mobile Money (Pay a
 Both apps use the same backend and the same accounts. An account works on one device at a time: signing in on the computer signs the person out on the phone, and the other way round.
 
 ## Set up
-1. Create a **new** Supabase project for Easthood Farms and deploy the backend ([supabase/README.md](supabase/README.md)). Do not share a project with another farm: their records would mix.
+1. Create a **new** Supabase project for Eastward Farms and deploy the backend ([supabase/README.md](supabase/README.md)). Do not share a project with another farm: their records would mix.
 2. In this repository, Settings > Secrets and variables > Actions > **Variables**, add `API_BASE_URL` = `https://YOUR-PROJECT-REF.supabase.co/functions/v1/api/v1/`.
 3. Add the Android signing secrets ([android/README.md](android/README.md)).
 4. Actions tab: run **Build Android APK** and **Desktop app**.

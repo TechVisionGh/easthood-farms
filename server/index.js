@@ -12,7 +12,7 @@ async function ensureSchema() {
   if (rows.length) return; // already migrated
   const schema = fs.readFileSync(new URL("./db/schema.sql", import.meta.url), "utf8");
   await runSqlFile(schema);
-  console.log("Easthood Farms API: schema created on first boot.");
+  console.log("Eastward Farms API: schema created on first boot.");
 }
 
 async function main() {
@@ -22,10 +22,10 @@ async function main() {
   await ensureSchema();
   const app = createApp();
   const port = Number(process.env.PORT || 3000);
-  app.listen(port, () => console.log(`Easthood Farms API listening on :${port}`));
+  app.listen(port, () => console.log(`Eastward Farms API listening on :${port}`));
 }
 
 main().catch((err) => {
-  console.error("Easthood Farms API failed to start:", err);
+  console.error("Eastward Farms API failed to start:", err);
   process.exit(1);
 });

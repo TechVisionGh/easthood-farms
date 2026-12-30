@@ -1,6 +1,6 @@
-# Easthood Farms for Windows
+# Eastward Farms for Windows
 
-A desktop app (Electron) with every feature of the Android app, for the CEO, managers and cashiers. It talks only to the Easthood Farms backend in `../supabase`. For Windows 10 and 11, 64-bit.
+A desktop app (Electron) with every feature of the Android app, for the CEO, managers and cashiers. It talks only to the Eastward Farms backend in `../supabase`. For Windows 10 and 11, 64-bit.
 
 ## Get the installer
 1. Set the repository variable `API_BASE_URL` (see the main README).

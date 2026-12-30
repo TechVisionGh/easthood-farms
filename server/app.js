@@ -569,7 +569,7 @@ export function createApp() {
     const { ceoEmail } = await getEmailSettings(sql);
     if (!ceoEmail) return res.json({ ok: false, message: "Save your email address first." });
     try {
-      await sendEmail(sql, ceoEmail, "Easthood Farms test email", "This is a test. Email from Easthood Farms is working.");
+      await sendEmail(sql, ceoEmail, "Eastward Farms test email", "This is a test. Email from Eastward Farms is working.");
     } catch (e) {
       if (e instanceof ProviderError) return res.json({ ok: false, message: e.message });
       throw e;
@@ -635,11 +635,11 @@ export function createApp() {
     const id = await submitRequest(db(), req.user, req.body ?? {}, ctxOf(req));
     res.status(201).json({ id, message: isCeoLike(req.user.role) ? "Stock recorded." : "Sent to the CEO. It cannot be sold until the CEO approves it." });
   });
-  route("post", "/stock/requests/:id/approve", CEO_PLUS, async (req, res) => {
+  route("post", "/stock/requests/:id/approve", MANAGERS, async (req, res) => {
     await approveRequest(db(), req.user, Number(req.params.id), req.body?.quantity, ctxOf(req));
     res.json({ ok: true });
   });
-  route("post", "/stock/requests/:id/reject", CEO_PLUS, async (req, res) => {
+  route("post", "/stock/requests/:id/reject", MANAGERS, async (req, res) => {
     await rejectRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req));
     res.json({ ok: true });
   });
@@ -812,7 +812,7 @@ export function createApp() {
 
   app.use("/api/v1", api);
   app.get("/health", (_req, res) => res.json({ ok: true }));
-  app.get("/", (_req, res) => res.json({ service: "Easthood Farms API", ok: true }));
+  app.get("/", (_req, res) => res.json({ service: "Eastward Farms API", ok: true }));
   app.use((req, res) => res.status(404).json({ error: "Not found." }));
   return app;
 }
@@ -821,12 +821,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const SETUP_PAGE = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Easthood Farms setup</title>
+<title>Eastward Farms setup</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;color:#17324d}
 h1{color:#17324d}label{display:block;font-weight:600;margin:.8rem 0 .2rem}input{width:100%;padding:.6rem;font:inherit;border:1px solid #8493a3;border-radius:8px}
 button{margin-top:1.2rem;padding:.7rem 1.4rem;font:inherit;font-weight:600;background:#17324d;color:#fff;border:0;border-radius:8px;cursor:pointer}
 .note{background:#e6edf5;border-left:4px solid #17324d;padding:.6rem 1rem;border-radius:6px;margin:1rem 0}</style></head>
-<body><h1>Easthood Farms — owner setup</h1>
+<body><h1>Eastward Farms — owner setup</h1>
 <p>This creates the one-time <strong>Developer / Owner</strong> account. Keep the setup token and your password safe; the link stops working once setup is turned off.</p>
 <form id="f">
 <label for="t">Setup token</label><input id="t" autocomplete="off" required>

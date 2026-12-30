@@ -24,7 +24,7 @@ export async function sendEmail(q: Sql, to: string, subject: string, text: strin
       method: "POST",
       headers: { "api-key": s.apiKey, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        sender: { email: s.sender, name: "Easthood Farms" },
+        sender: { email: s.sender, name: "Eastward Farms" },
         to: [{ email: to }],
         subject,
         textContent: text,

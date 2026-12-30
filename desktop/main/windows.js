@@ -59,7 +59,7 @@ const HELLO_ASK = `${HELLO}
 Add-Type -Name Win -Namespace EF -MemberDefinition '
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string n);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);'
-$t = Start-Op ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync('Unlock Easthood Farms')) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
+$t = Start-Op ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync('Unlock Eastward Farms')) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
 $raised = $false
 while (-not $t.IsCompleted) {
   if (-not $raised) {

@@ -1,4 +1,4 @@
--- Easthood Farms database, MySQL/MariaDB.
+-- Eastward Farms database, MySQL/MariaDB.
 -- Ported from the Postgres schema. The whole database belongs to the app; it connects as one MySQL
 -- user and the database is never exposed to the internet, so there is no row-level security to port.
 -- Tables are unqualified here; the Postgres code's "farm." prefix is stripped by the db layer.
