@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import * as V from "./vm.js";
 import {
-  amount, beforeDot, cents, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
+  amount, beforeDot, cents, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
   requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
 } from "./format.js";
 import {
@@ -902,7 +902,8 @@ function RecordFlocks() {
   const of = (id, k) => v[`${id}.${k}`] ?? "";
   const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
-  const eggsTyped = (id) => eggKeys.reduce((n, k) => n + amount(of(id, k)), 0);
+  const eggBreakdown = (id) => eggCrates(eggKeys.map(k => of(id, k)));
+  const eggsTyped = id => eggBreakdown(id).eggs;
   const projectedClosing = (f) => f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"));
   const numericKeys = ["deaths", "culled", "sold", "added", ...eggKeys];
   const nonblank = (id, k) => of(id, k).trim() !== "";
@@ -928,7 +929,7 @@ function RecordFlocks() {
       <${Field} label=${`${f.name} medium eggs`} mode="numeric" ...${bind(f.id, "eggs_medium")} />
       <${Field} label=${`${f.name} small eggs`} mode="numeric" ...${bind(f.id, "eggs_small")} />
       <${Field} label=${`${f.name} cracked or broken eggs`} mode="numeric" ...${bind(f.id, "eggs_cracked")} />
-      ${eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Total eggs: ${eggsTyped(f.id)}; ${Math.floor(eggsTyped(f.id) / 30)} full crates and ${eggsTyped(f.id) % 30} loose eggs.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
+      ${eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Total eggs: ${eggsTyped(f.id)}; ${eggBreakdown(f.id).crates} full crates and ${eggBreakdown(f.id).loose} loose eggs.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
       <p>Closing birds once approved: ${f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))}</p><//>`)}<//>
     <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
     <${Actions}><${Btn} enabled=${free() && valid && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({

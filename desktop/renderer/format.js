@@ -29,6 +29,11 @@ export const two = (c) => `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 100)}.$
 /** Quantity times price, both in hundredths, rounded half up. */
 export const times = (q, p) => Math.floor((q * p + 50) / 100);
 export const whole = (text) => (/^\s*-?\d+\s*$/.test(text ?? "") ? Number(text) : 0);
+/** Individual eggs are counts, never money/quantity hundredths. */
+export function eggCrates(gradeCounts) {
+  const eggs = gradeCounts.reduce((n, value) => n + whole(value), 0);
+  return { eggs, crates: Math.floor(eggs / 30), loose: eggs % 30 };
+}
 export const beforeDot = (t) => String(t).split(".")[0];
 
 const from = (map) => (value) => map[value] ?? value;
