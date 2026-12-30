@@ -375,6 +375,29 @@ test("one live flock record per flock per day", async () => {
   assert.equal(again.status, 409);
 });
 
+test("feed: a manager records feed and the feed-conversion ratio is worked out from birds and eggs", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const flock = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 7", birds: "100", placed_date: "2026-01-01" } })).body.id;
+  // Twenty crates of eggs on record, approved.
+  await api("POST", "flocks/record", { token: manager.token, json: { date: recentDate(2), lines: [{ flock_id: flock, eggs: "20" }] } });
+  const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests[0].id;
+  await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
+  // Manager records feed on two days: 120 + 30 = 150 kg.
+  const first = await api("POST", `flocks/${flock}/feed`, { token: manager.token, json: { kg: "120", record_date: recentDate(2) } });
+  assert.equal(first.status, 201);
+  await api("POST", `flocks/${flock}/feed`, { token: manager.token, json: { kg: "30", record_date: recentDate(1) } });
+  const feed = (await api("GET", `flocks/${flock}/feed`, { token: ceo.token })).body;
+  assert.equal(feed.total_kg, "150.00");
+  assert.equal(feed.eggs_crates, "20.00");
+  assert.equal(feed.kg_per_bird, "1.50"); // 150 kg / 100 birds
+  assert.equal(feed.kg_per_crate, "7.50"); // 150 kg / 20 crates
+  assert.equal(feed.entries.length, 2);
+  // Feed given must be a positive number.
+  const bad = await api("POST", `flocks/${flock}/feed`, { token: manager.token, json: { kg: "0" } });
+  assert.equal(bad.status, 400);
+});
+
 // ---------------------------------------------------------------- credit and expenses
 
 test("a credit sale is owed, and can be paid back part in cash", async () => {

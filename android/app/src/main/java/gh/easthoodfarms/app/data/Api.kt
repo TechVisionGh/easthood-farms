@@ -386,6 +386,11 @@ class Api(
     suspend fun approveFlockRequest(id: Long, changes: JSONObject) { call("POST", "flocks/requests/$id/approve", changes) }
     suspend fun rejectFlockRequest(id: Long, note: String) { call("POST", "flocks/requests/$id/reject", JSONObject().put("note", note)) }
 
+    suspend fun flockFeed(id: Long): FlockFeed = call("GET", "flocks/$id/feed").toFlockFeed()
+    suspend fun recordFeed(id: Long, kg: String, date: String, note: String) {
+        call("POST", "flocks/$id/feed", JSONObject().put("kg", kg).put("record_date", date).put("note", note))
+    }
+
     /** Returns the suggested file name and the CSV bytes. */
     suspend fun downloadReport(which: String, from: String, to: String): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
         val u = okhttp3.HttpUrl.Builder().scheme("https")

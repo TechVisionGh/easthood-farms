@@ -26,7 +26,7 @@ import {
   updateProduct,
 } from "../_shared/stock.ts";
 import {
-  approveFlockRequest, createFlock, flockDaily, listFlockRequests, listFlocks, rejectFlockRequest, submitFlockRecord, updateFlock,
+  approveFlockRequest, createFlock, flockDaily, flockFeed, listFlockRequests, listFlocks, recordFeed, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "../_shared/flocks.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
 import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
@@ -709,6 +709,9 @@ route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, p
   await rejectFlockRequest(sql, user, Number(params[0]), String(b.note ?? ""), ctx);
   return json({ ok: true });
 });
+route("GET", "flocks/:id/feed", MANAGERS, async ({ sql, params }) => json(await flockFeed(sql, Number(params[0]))));
+route("POST", "flocks/:id/feed", MANAGERS, async ({ sql, user, ctx, params, body }) =>
+  json({ id: await recordFeed(sql, user, Number(params[0]), await body(), ctx) }, 201));
 route("POST", "flocks/:id", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
   await updateFlock(sql, user, Number(params[0]), await body(), ctx);
   return json({ ok: true });

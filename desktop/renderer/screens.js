@@ -840,6 +840,7 @@ function Flocks() {
     ${vm.flocks.length === 0 && free() && html`<p>${vm.isCeo ? "No flocks yet. Add one below." : "No flocks yet. The CEO adds them."}</p>`}
     <${Grid}>${vm.flocks.map((f) => html`<${Card} key=${f.id} title=${`${f.name}: ${f.birds} birds${f.active ? "" : ". Closed."}`}>
       <p>Placed ${f.placed_date}.${f.breed ? ` Breed: ${f.breed}.` : ""}</p>
+      <${Btn} secondary onClick=${() => V.go("FlockFeed", { id: f.id })}>Feed & efficiency<//>
       ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
     ${live.length > 0 && html`<p class="total">Total live birds: ${live.reduce((n, f) => n + f.birds, 0)}</p>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
@@ -903,6 +904,38 @@ function RecordFlocks() {
     })))}>${vm.isCeo ? "Save bird record" : "Send to the CEO for approval"}<//><//><//>`;
 }
 
+// ------------------------------------------------------------------ feed and FCR
+
+function FlockFeed({ id }) {
+  useLoad(() => V.loadFlockFeed(id), [id]);
+  const [v, bind, , set] = useForm({ kg: "", date: today(), note: "" });
+  const f = vm.flockFeed?.flock?.id === id ? vm.flockFeed : null;
+  if (!f) return html`<${Page} title="Feed"><p>Loading...</p><//>`;
+  return html`<${Page} title=${`Feed: ${f.flock.name}`}>
+    <p>Feed given to this flock, and how well it is turned into eggs. The production manager records feed; no approval needed.</p>
+    <${Grid}>
+      <${Section} title="Efficiency so far">
+        <${KeyValue} rows=${[
+          ["Total feed (kg)", f.total_kg],
+          ["Birds on hand", String(f.birds)],
+          ["Feed per bird (kg)", f.kg_per_bird || "—"],
+          ["Eggs recorded (crates)", f.eggs_crates],
+          ["Feed per crate of eggs (kg)", f.kg_per_crate || "not enough egg records yet"],
+        ]} />
+        <p>Feed per crate of eggs is the feed-conversion ratio for layers: the lower it is, the better the flock turns feed into eggs.</p><//>
+      <${Section} title="Record feed given">
+        <${Field} label="Feed given (kg)" mode="decimal" ...${bind("kg")} />
+        <${Field} label="Date (year-month-day)" ...${bind("date")} />
+        <${Field} label="Note (optional), for example the feed type" ...${bind("note")} />
+        <${Btn} enabled=${free() && amount(v.kg) > 0 && isDate(v.date)}
+          onClick=${async () => { if (await V.recordFeed(id, v.kg, v.date, v.note)) set({ kg: "", note: "" }); }}>Record feed<//><//>
+    <//>
+    <h2>Recent feed</h2>
+    ${f.entries.length === 0 && html`<p>No feed recorded yet.</p>`}
+    <ul class="plain">${f.entries.map((e) => html`<li key=${e.id}>${e.record_date}: ${e.kg} kg${e.note ? ` — ${e.note}` : ""}</li>`)}</ul>
+    <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
+}
+
 // ------------------------------------------------------------------ locked and starting
 
 export function Locked() {
@@ -930,5 +963,5 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
-  Expenses, AddExpense, Flocks, RecordFlocks,
+  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed,
 };

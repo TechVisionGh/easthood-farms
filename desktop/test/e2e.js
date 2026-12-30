@@ -149,6 +149,14 @@ async function main() {
     await click("Close flock House 1");
     await click("Reopen flock House 1");
     await notice("active again");
+    // Feed tracking and the feed-conversion ratio.
+    await click("Feed & efficiency");
+    await see("Total feed (kg)");
+    await fill("Feed given (kg)", "120");
+    await click("Record feed");
+    await notice("Feed recorded");
+    await see("Feed per bird (kg)");
+    await click("Back to birds");
     await signOut();
   });
 

@@ -12,7 +12,7 @@ import { webhookHandler } from "../functions/_shared/webhook.ts";
 export const DB_URL = Deno.env.get("TEST_DATABASE_URL") ?? "postgres://postgres@localhost:5433/ef";
 export const WEBHOOK_SECRET = "whsec_test_secret";
 
-const MIGRATIONS = ["20261022000000_easthood_farms.sql", "20261022100000_app_settings.sql", "20261022200000_password_resets.sql", "20261022300000_stock.sql", "20261022400000_credit_expenses_daily.sql", "20261022500000_flocks.sql"].map((f) => new URL(`../migrations/${f}`, import.meta.url).pathname);
+const MIGRATIONS = ["20261022000000_easthood_farms.sql", "20261022100000_app_settings.sql", "20261022200000_password_resets.sql", "20261022300000_stock.sql", "20261022400000_credit_expenses_daily.sql", "20261022500000_flocks.sql", "20261022700000_feed.sql"].map((f) => new URL(`../migrations/${f}`, import.meta.url).pathname);
 
 Deno.env.set("DATABASE_URL", DB_URL);
 Deno.env.set("PAYCLAIM_API_KEY", "pck_live_test");

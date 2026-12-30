@@ -85,6 +85,7 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${f.name}: ${f.birds} birds" + if (f.active) "" else ". Closed.", fontWeight = FontWeight.Bold)
             Text("Placed ${f.placedDate}." + if (f.breed.isNotBlank()) " Breed: ${f.breed}." else "")
+            BigButton("Feed & efficiency", secondary = true) { vm.go(Screen.FlockFeedScreen(f.id)) }
             if (isCeo) {
                 BigButton(if (f.active) "Close flock ${f.name}" else "Reopen flock ${f.name}", secondary = true, enabled = !vm.busy) {
                     vm.setFlockActive(f.id, !f.active)
@@ -191,6 +192,42 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                     .put("added", added[it.id].orEmpty()).put("eggs", eggs[it.id].orEmpty())
             }
             vm.submitFlockRecord(date, note, lines)
+        }
+    }
+}
+
+@Composable
+fun FlockFeedScreen(vm: AppViewModel, id: Long) {
+    var kg by rememberSaveable { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var note by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(id) { vm.loadFlockFeed(id) }
+    val f = vm.flockFeed
+
+    ScreenScaffold("Feed", vm) {
+        if (f == null) { Text("Loading..."); return@ScreenScaffold }
+        Text("Feed given to ${f.flockName}, and how well it is turned into eggs. The production manager records feed; no approval needed.")
+        Section("Efficiency so far") {
+            KeyValue("Total feed (kg)", f.totalKg)
+            KeyValue("Birds on hand", f.birds.toString())
+            KeyValue("Feed per bird (kg)", f.kgPerBird.ifBlank { "—" })
+            KeyValue("Eggs recorded (crates)", f.eggsCrates)
+            KeyValue("Feed per crate of eggs (kg)", f.kgPerCrate.ifBlank { "not enough egg records yet" })
+            Text("Feed per crate of eggs is the feed-conversion ratio for layers: the lower it is, the better the flock turns feed into eggs.")
+        }
+        Section("Record feed given") {
+            Field("Feed given (kg)", kg, { kg = it }, KeyboardType.Decimal)
+            Field("Date (year-month-day)", date, { date = it })
+            Field("Note (optional), for example the feed type", note, { note = it })
+            BigButton("Record feed", enabled = !vm.busy && kg.isNotBlank()) {
+                vm.recordFeed(id, kg, date, note); kg = ""; note = ""
+            }
+        }
+        Section("Recent feed") {
+            if (f.entries.isEmpty()) Text("No feed recorded yet.")
+            f.entries.forEach { e ->
+                Text("${e.recordDate}: ${e.kg} kg" + if (e.note.isNotBlank()) " — ${e.note}" else "")
+            }
         }
     }
 }

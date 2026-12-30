@@ -4,7 +4,7 @@ import { two, amount } from "./format.js";
 const EMPTY = {
   me: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
-  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], emailStatus: null,
+  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null, emailStatus: null,
 };
 
 export const vm = {
@@ -438,4 +438,10 @@ export const rejectFlock = (id, note) => guarded(async () => {
   await post(`flocks/requests/${id}/reject`, { note: note.trim() });
   await flocks();
   say("Rejected. The manager can see your reason.");
+});
+export const loadFlockFeed = (id) => guarded(async () => set({ flockFeed: await get(`flocks/${id}/feed`) }));
+export const recordFeed = (id, kg, date, note) => guarded(async () => {
+  await post(`flocks/${id}/feed`, { kg: kg.trim(), record_date: date.trim(), note: note.trim() });
+  set({ flockFeed: await get(`flocks/${id}/feed`) });
+  say("Feed recorded.");
 });

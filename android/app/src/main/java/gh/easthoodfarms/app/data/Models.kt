@@ -360,6 +360,24 @@ fun JSONObject.toFlock(): Flock = Flock(
     active = optBoolean("active", true), birds = optInt("birds", 0),
 )
 
+data class FeedEntry(val id: Long, val recordDate: String, val kg: String, val note: String)
+data class FlockFeed(
+    val flockName: String, val birds: Int, val totalKg: String, val eggsCrates: String,
+    val kgPerBird: String, val kgPerCrate: String, val entries: List<FeedEntry>,
+)
+
+fun JSONObject.toFlockFeed(): FlockFeed {
+    val f = getJSONObject("flock")
+    return FlockFeed(
+        flockName = f.optString("name", ""), birds = optInt("birds", 0),
+        totalKg = optString("total_kg", "0.00"), eggsCrates = optString("eggs_crates", "0.00"),
+        kgPerBird = optString("kg_per_bird", ""), kgPerCrate = optString("kg_per_crate", ""),
+        entries = list("entries").map {
+            FeedEntry(it.getLong("id"), it.optString("record_date", ""), it.optString("kg", "0.00"), it.optString("note", ""))
+        },
+    )
+}
+
 data class FlockDay(
     val id: Long, val name: String, val opening: Int, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
     val closing: Int, val eggs: String, val layingRate: String, val mortality: String, val waiting: Boolean,

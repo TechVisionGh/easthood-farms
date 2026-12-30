@@ -62,6 +62,7 @@ sealed interface Screen {
     data object AddExpense : Screen
     data object Flocks : Screen
     data object RecordFlocks : Screen
+    data class FlockFeedScreen(val id: Long) : Screen
 }
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -128,6 +129,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var flocks by mutableStateOf<List<gh.easthoodfarms.app.data.Flock>>(emptyList())
         private set
     var flockDay by mutableStateOf<List<gh.easthoodfarms.app.data.FlockDay>>(emptyList())
+        private set
+    var flockFeed by mutableStateOf<gh.easthoodfarms.app.data.FlockFeed?>(null)
         private set
     var flockRequests by mutableStateOf<List<gh.easthoodfarms.app.data.FlockRequest>>(emptyList())
         private set
@@ -783,5 +786,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         api.rejectFlockRequest(id, note.trim())
         flockRequests = api.flockRequests()
         message = "Rejected. The manager can see your reason."
+    }
+
+    fun loadFlockFeed(id: Long) = guarded { flockFeed = api.flockFeed(id) }
+
+    fun recordFeed(id: Long, kg: String, date: String, note: String) = guarded {
+        api.recordFeed(id, kg.trim(), date.trim(), note.trim())
+        flockFeed = api.flockFeed(id)
+        message = "Feed recorded."
     }
 }

@@ -31,7 +31,7 @@ import {
   submitRequest, updateProduct,
 } from "./lib/stock.js";
 import {
-  approveFlockRequest, createFlock, flockDaily, listFlockRequests, listFlocks, rejectFlockRequest, submitFlockRecord, updateFlock,
+  approveFlockRequest, createFlock, flockDaily, flockFeed, listFlockRequests, listFlocks, recordFeed, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "./lib/flocks.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
@@ -667,6 +667,9 @@ export function createApp() {
     await rejectFlockRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req));
     res.json({ ok: true });
   });
+  route("get", "/flocks/:id/feed", MANAGERS, async (req, res) => res.json(await flockFeed(db(), Number(req.params.id))));
+  route("post", "/flocks/:id/feed", MANAGERS, async (req, res) =>
+    res.status(201).json({ id: await recordFeed(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req)) }));
   route("post", "/flocks/:id", CEO_PLUS, async (req, res) => {
     await updateFlock(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
     res.json({ ok: true });

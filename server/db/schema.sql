@@ -8,7 +8,7 @@
 -- because MySQL allows many NULLs in a unique index but has no partial indexes.
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
+DROP TABLE IF EXISTS feed_entries, flock_movements, flock_requests, flocks, stock_movements, stock_requests, products,
   expenses, password_resets, app_settings, unmatched_provider_payments, webhook_deliveries, payments,
   sale_items, sales, audit_events, location_pings, work_sessions, location_consents, kyc_profiles,
   api_tokens, employees;
@@ -400,6 +400,22 @@ CREATE TABLE flock_movements (
     CONSTRAINT flock_mv_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
     CONSTRAINT flock_mv_request_fk FOREIGN KEY (request_id) REFERENCES flock_requests (id) ON DELETE RESTRICT,
     CONSTRAINT flock_mv_actor_fk FOREIGN KEY (actor_id) REFERENCES employees (id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------------ feed (consumption per flock, for FCR)
+
+CREATE TABLE feed_entries (
+    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    flock_id     INT NOT NULL,
+    record_date  DATE NOT NULL,
+    kg           DECIMAL(12, 2) NOT NULL,
+    note         VARCHAR(200) NOT NULL DEFAULT '',
+    recorded_by  INT NOT NULL,
+    created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    KEY feed_entries_flock (flock_id, record_date),
+    CONSTRAINT feed_kg_check CHECK (kg > 0),
+    CONSTRAINT feed_flock_fk FOREIGN KEY (flock_id) REFERENCES flocks (id) ON DELETE RESTRICT,
+    CONSTRAINT feed_recorder_fk FOREIGN KEY (recorded_by) REFERENCES employees (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------------ append-only ledgers and audit

@@ -111,6 +111,48 @@ export async function flockDaily(q: Sql, dateInput: unknown): Promise<Row[]> {
   });
 }
 
+// ---- feed and the feed-conversion ratio (FCR) ----
+export async function recordFeed(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const kgNum = Number(String(b.kg ?? "").trim());
+  if (!Number.isFinite(kgNum) || kgNum <= 0) throw new BadRequest("Enter the feed given, in kilograms, for example 50.");
+  if (kgNum > 1_000_000) throw new BadRequest("That feed amount is too large.");
+  const kgCents = Math.round(kgNum * 100);
+  const date = String(b.record_date ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest("The date must look like 2026-10-22.");
+  if (date > today) throw new BadRequest("The date cannot be in the future.");
+  return await q.begin(async (tx) => {
+    const t = tx as unknown as Sql;
+    const [row] = await t`insert into farm.feed_entries (flock_id, record_date, kg, note, recorded_by)
+      values (${flockId}, ${date}, ${fmt(kgCents)}, ${String(b.note ?? "").trim().slice(0, 200)}, ${user.id}) returning id`;
+    await audit(t, user.id, "feed.recorded", { targetType: "Flock", targetId: flockId, detail: { kg: fmt(kgCents), date }, ctx });
+    return row.id as number;
+  }) as unknown as number;
+}
+
+export async function flockFeed(q: Sql, flockId: number): Promise<Row> {
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  if (!flock) throw new NotFound("That flock was not found.");
+  const entries = await q`select id, record_date, kg, note from farm.feed_entries where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
+  const [tot] = await q`select coalesce(sum(kg), 0)::text as kg from farm.feed_entries where flock_id = ${flockId}`;
+  const [eg] = await q`select coalesce(sum(eggs), 0)::text as crates from farm.flock_requests where flock_id = ${flockId} and status = 'APPROVED'`;
+  const birds = await birdsOnHand(q, flockId);
+  const kgCents = parseCents(tot.kg) ?? 0;
+  const crateCents = parseCents(eg.crates) ?? 0;
+  const twoDp = (n: number): string => (Math.round(n * 100) / 100).toFixed(2);
+  return {
+    flock: { id: flock.id, name: flock.name, breed: flock.breed },
+    birds,
+    total_kg: fmt(kgCents),
+    eggs_crates: fmt(crateCents),
+    kg_per_bird: birds > 0 ? twoDp(kgCents / 100 / birds) : "",
+    kg_per_crate: crateCents > 0 ? twoDp(kgCents / crateCents) : "",
+    entries: entries.map((e) => ({ id: Number(e.id), record_date: isoDay(e.record_date), kg: fmt(parseCents(e.kg) ?? 0), note: e.note })),
+  } as unknown as Row;
+}
+
 function flockRequestJson(r: Row): Row {
   return {
     id: r.id, flock_id: r.flock_id, flock: r.flock, record_date: isoDay(r.record_date),
