@@ -491,21 +491,28 @@ function PaymentsSetup() {
 
 function EmailSetup() {
   useLoad(V.loadEmail);
-  const [v, bind, clear] = useForm({ key: "", sender: "", mine: "" });
+  const [v, bind, clear] = useForm({ gmailUser: "", gmailPass: "", key: "", sender: "", mine: "" });
   const [show, setShow] = useState(false);
   const c = vm.emailStatus;
   if (!c) return html`<${Page} title="Email setup"><p>Loading...</p><//>`;
+  const filled = v.gmailUser.trim() || v.gmailPass.trim() || v.key.trim() || v.sender.trim() || v.mine.trim();
   return html`<${Page} title="Email setup"><${Grid}>
-    <${Section} title="Where things stand"><p>Brevo key: ${secretLabel(c.api_key)}</p><p>Sender address: ${c.sender || "not set"}</p>
+    <${Section} title="Where things stand">
+      <p>Gmail sender: ${c.gmail_user || "not set"}${c.gmail_ready ? " (ready)" : ""}</p>
       <p>Your email for reset codes: ${c.ceo_email || "not set"}</p><//>
-    <${Section} title="Enter your details">
-      <p>Make a free Brevo account, verify the sender address there, and create an API key (it starts with xkeysib-). Leave a box empty to keep what is saved.</p>
-      <${Field} label="Brevo API key" type=${show ? "text" : "password"} ...${bind("key")} />
-      <${Field} label="Sender address (verified in Brevo)" type="email" ...${bind("sender")} />
+    <${Section} title="Gmail (recommended, about 500 emails a day)">
+      <p>On the Gmail account: turn on 2-Step Verification, then Google Account, Security, App passwords, create one for Mail, and paste the 16 letters below. Leave a box empty to keep what is saved.</p>
+      <${Field} label="Gmail address that sends" type="email" ...${bind("gmailUser")} />
+      <${Field} label="Google app password (16 letters)" type=${show ? "text" : "password"} ...${bind("gmailPass")} />
       <${Field} label="Your email, where reset codes arrive" type="email" ...${bind("mine")} />
-      <${ShowToggle} checked=${show} onChange=${setShow} />
-      <${Btn} enabled=${free() && (v.key.trim() || v.sender.trim() || v.mine.trim())}
-        onClick=${async () => { if (await V.saveEmail(v.key, v.sender, v.mine)) clear(); }}>Save<//>
+      <${ShowToggle} checked=${show} onChange=${setShow} /><//>
+    <${Section} title="Or use Brevo instead">
+      <p>Brevo key: ${secretLabel(c.api_key)}. Sender address: ${c.sender || "not set"}.</p>
+      <${Field} label="Brevo API key" type=${show ? "text" : "password"} ...${bind("key")} />
+      <${Field} label="Sender address (verified in Brevo)" type="email" ...${bind("sender")} /><//>
+    <${Section} title="Save">
+      <${Btn} enabled=${free() && filled}
+        onClick=${async () => { if (await V.saveEmail(v)) clear(); }}>Save<//>
       <${Btn} secondary enabled=${free()} onClick=${V.testEmail}>Send a test email<//><//>
   <//><//>`;
 }

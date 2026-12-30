@@ -49,7 +49,7 @@ export const reasonLabel = from({
   AMOUNT_MISMATCH: "Wrong amount", LATE_CREDIT: "Arrived after the sale closed",
 });
 export const requestLabel = (s) => ({ PENDING: "Waiting for the CEO", APPROVED: "Approved" })[s] ?? "Rejected";
-export const roleLabel = (r) => (r === "MANAGER" ? "Manager" : r === "CEO" ? "CEO" : "Cashier");
+export const roleLabel = (r) => (r === "MANAGER" ? "Manager" : r === "CEO" ? "CEO" : r === "DEVELOPER" ? "Developer" : "Cashier");
 
 export function secretLabel(s) {
   const hint = s.hint ? ` (${s.hint})` : "";

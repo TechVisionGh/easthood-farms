@@ -11,7 +11,8 @@ export const vm = {
   ...EMPTY, boot: null, starting: true, locked: false, lockOn: false, busy: 0, message: null, messageSeq: 0, update: {}, tracking: false,
   stack: [{ name: "Login", key: 0 }],
   get screen() { return vm.stack.at(-1); },
-  get isCeo() { return vm.me?.user.role === "CEO"; },
+  get isCeo() { return vm.me?.user.role === "CEO" || vm.me?.user.role === "DEVELOPER"; },
+  get isDeveloper() { return vm.me?.user.role === "DEVELOPER"; },
   get isCashier() { return vm.me?.user.role === "CASHIER"; },
 };
 
@@ -263,8 +264,14 @@ const test = (path) => guarded(async () => {
 });
 export const testPayclaim = () => test("settings/payclaim/test");
 export const loadEmail = () => guarded(async () => set({ emailStatus: await get("settings/email") }));
-export const saveEmail = (api_key, sender, ceo_email) => guarded(async () => {
-  set({ emailStatus: await post("settings/email", { api_key: api_key.trim(), sender: sender.trim(), ceo_email: ceo_email.trim() }) });
+export const saveEmail = (v) => guarded(async () => {
+  set({ emailStatus: await post("settings/email", {
+    gmail_user: (v.gmailUser || "").trim(),
+    gmail_app_password: (v.gmailPass || "").trim(),
+    api_key: (v.key || "").trim(),
+    sender: (v.sender || "").trim(),
+    ceo_email: (v.mine || "").trim(),
+  }) });
   say("Saved. Now press Send a test email.");
 });
 export const testEmail = () => test("settings/email/test");

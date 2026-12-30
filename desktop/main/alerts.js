@@ -5,7 +5,7 @@ const plural = (n, one, many) => (n === 1 ? one : many.replace("#", String(n)));
 async function checkWork(api, seen) {
   const me = await api.call("GET", "me");
   const pending = (rows) => rows.filter((r) => r.status === "PENDING").length;
-  if (me.user.role === "CEO") {
+  if (me.user.role === "CEO" || me.user.role === "DEVELOPER") {
     const [stock, flocks] = await Promise.all([api.call("GET", "stock/requests"), api.call("GET", "flocks/requests")]);
     const n = pending(stock.requests) + pending(flocks.requests);
     return {
