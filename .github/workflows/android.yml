@@ -95,28 +95,29 @@ jobs:
         shell: bash
         working-directory: .
         run: |
-          set +e
-          fail() { echo "::error::$1"; exit 1; }
+          set -e
           if [ -z "$RELEASE_TOKEN" ]; then
             echo "::warning::EF_RELEASE_TOKEN is not set, so this build was not offered as an in-app update."
             exit 0
           fi
-          host=$(echo "$API_BASE" | sed -E 's#^(https://[^/]+)/.*#\1#')
-          fn="$host/functions/v1/app-release"
+          # The backend address comes from the API_BASE_URL variable, or the committed gradle.properties.
+          base="$API_BASE"
+          [ -n "$base" ] || base=$(grep -E '^apiBaseUrl=' android/gradle.properties | cut -d= -f2-)
+          host=$(echo "$base" | sed -E 's#^(https?://[^/]+)/.*#\1#')
           code=$RUN_NUMBER
           apk=android/app/build/outputs/apk/debug/app-debug.apk
-          [ -f "$apk" ] || fail "APK not found at $apk"
-          sha=$(sha256sum "$apk" | cut -d' ' -f1)
-          size=$(stat -c%s "$apk")
-          resp=$(curl -sS -m 60 -X POST "$fn?action=sign" -H "x-release-token: $RELEASE_TOKEN" -H 'Content-Type: application/json' -d "{\"version_code\":$code}" 2>&1)
-          upload=$(echo "$resp" | jq -r '.upload_url // empty' 2>/dev/null)
-          [ -n "$upload" ] || fail "sign failed for $fn: ${resp:0:300}"
-          out=$(curl -sS -m 300 -X PUT "$upload" -H 'Content-Type: application/vnd.android.package-archive' -H 'x-upsert: true' --data-binary @"$apk" -w ' HTTP %{http_code}' 2>&1)
-          case "$out" in *"HTTP 200"*|*"HTTP 201"*) ;; *)
-            out2=$(curl -sS -m 300 -X PUT "$upload" -H 'x-upsert: true' -F 'cacheControl=3600' -F "file=@$apk;type=application/vnd.android.package-archive" -w ' HTTP %{http_code}' 2>&1)
-            case "$out2" in *"HTTP 200"*|*"HTTP 201"*) ;; *) fail "upload failed. raw: ${out:0:200} | multipart: ${out2:0:200}";; esac;;
+          [ -f "$apk" ] || { echo "::error::APK not found at $apk"; exit 1; }
+          # One authenticated multipart upload: the backend stores the APK, computes its fingerprint
+          # and size, and writes latest.json that the app reads to offer "Update now".
+          resp=$(curl -sS -m 180 -X POST "$host/api/v1/app-release/publish" \
+            -H "x-release-token: $RELEASE_TOKEN" \
+            -F "apk=@$apk;type=application/vnd.android.package-archive" \
+            -F "version_code=$code" \
+            -F "version_name=1.0.$code" \
+            -F "notes=Built from commit ${GITHUB_SHA::7}." \
+            -w ' HTTP %{http_code}')
+          echo "$resp"
+          case "$resp" in
+            *"HTTP 201"*|*"HTTP 200"*) echo "::notice::In-app update published: build $code" ;;
+            *) echo "::error::publish failed: ${resp:0:300}"; exit 1 ;;
           esac
-          pub=$(curl -sS -m 60 -X POST "$fn?action=publish" -H "x-release-token: $RELEASE_TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"version_code\":$code,\"version_name\":\"1.0.$code\",\"sha256\":\"$sha\",\"size\":$size,\"notes\":\"Built from commit ${GITHUB_SHA::7}.\"}" 2>&1)
-          echo "$pub" | jq -e '.ok == true' >/dev/null 2>&1 || fail "publish failed: ${pub:0:300}"
-          echo "::notice::In-app update published: build $code"

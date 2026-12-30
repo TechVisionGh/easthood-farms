@@ -17,6 +17,7 @@ async function ensureSchema() {
 
 async function main() {
   fs.mkdirSync(cfg().uploadsDir, { recursive: true });
+  fs.mkdirSync(cfg().apkDir, { recursive: true });
   initPool();
   await ensureSchema();
   const app = createApp();

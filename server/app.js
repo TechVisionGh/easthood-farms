@@ -3,6 +3,9 @@
 // tier above CEO and the one-time setup link. Business rules live in lib/*; this file only translates HTTP.
 import express from "express";
 import multer from "multer";
+import fs from "node:fs";
+import os from "node:os";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {
@@ -45,6 +48,8 @@ const CREDIT_PEOPLE = ["CASHIER", "MANAGER", "CEO", "DEVELOPER"];
 const ANY = [];
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 2 } });
+// APK uploads from the CI build are large, so they stream to a temp file rather than into memory.
+const apkUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1024, files: 1 } });
 
 // ---------------------------------------------------------------- shared state shapes
 
@@ -157,6 +162,52 @@ export function createApp() {
   app.post("/api/v1/webhooks/payclaim", express.raw({ type: () => true, limit: "1mb" }), async (req, res) => {
     const status = await processWebhook("POST", req.body ?? Buffer.alloc(0), req.headers);
     res.status(status).end();
+  });
+
+  // In-app Android updates. The app reads latest.json and downloads the APK from this public path
+  // (the path the app expects, kept from the original backend). Files come from apkDir, which lives
+  // outside the deploy directory so redeploys never remove published builds.
+  app.use(
+    "/storage/v1/object/public/apk",
+    express.static(cfg().apkDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith("latest.json")) res.setHeader("Cache-Control", "no-cache");
+      },
+    }),
+  );
+
+  // The CI build publishes a new APK here. Guarded by a shared release token, never a user login.
+  app.post("/api/v1/app-release/publish", apkUpload.single("apk"), (req, res) => {
+    const cleanup = () => { if (req.file) { try { fs.rmSync(req.file.path, { force: true }); } catch { /* ignore */ } } };
+    const token = String(req.headers["x-release-token"] ?? "");
+    if (!cfg().releaseToken || !timingSafeEqual(token, cfg().releaseToken)) { cleanup(); return res.status(404).json({ error: "Not found." }); }
+    if (!req.file) return res.status(400).json({ error: "No apk uploaded." });
+    const code = Number.parseInt(String(req.body?.version_code ?? ""), 10);
+    if (!Number.isInteger(code) || code <= 0) { cleanup(); return res.status(400).json({ error: "version_code must be a positive integer." }); }
+    try {
+      const buf = fs.readFileSync(req.file.path);
+      const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+      const filename = `easthood-farms-${code}.apk`;
+      const dir = cfg().apkDir;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, filename), buf);
+      const manifest = {
+        version_code: code,
+        version_name: String(req.body?.version_name ?? `1.0.${code}`),
+        apk: filename,
+        sha256,
+        size: buf.length,
+        notes: String(req.body?.notes ?? ""),
+      };
+      fs.writeFileSync(path.join(dir, "latest.json"), JSON.stringify(manifest));
+      res.status(201).json({ ok: true, ...manifest });
+    } catch (e) {
+      console.error("app-release publish failed:", e);
+      res.status(500).json({ error: "Could not publish the update." });
+    } finally {
+      cleanup();
+    }
   });
 
   app.use(express.json({ limit: "1mb" }));

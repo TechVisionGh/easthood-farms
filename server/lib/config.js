@@ -54,6 +54,12 @@ export function cfg() {
     setupToken: env("SETUP_TOKEN"),
     bootstrapToken: env("BOOTSTRAP_TOKEN"),
 
+    // In-app Android updates: the CI build publishes the newest APK and latest.json here, and the app
+    // reads them from a public path. apkDir must live OUTSIDE the deploy directory so a redeploy of the
+    // backend does not wipe published APKs. releaseToken guards the publish endpoint (shared with CI).
+    apkDir: env("APK_DIR", "./public-apk"),
+    releaseToken: env("RELEASE_TOKEN"),
+
     payclaimBaseUrl: env("PAYCLAIM_BASE_URL", "https://api.payandclaim.example/v1").replace(/\/+$/, ""),
     payclaimApiKey: env("PAYCLAIM_API_KEY"),
     payclaimWebhookSecret: env("PAYCLAIM_WEBHOOK_SECRET"),
