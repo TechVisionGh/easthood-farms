@@ -776,8 +776,27 @@ export function createApp() {
     const expected = cfg().setupToken;
     const given = req.headers["x-setup-token"] ?? "";
     if (!expected || !timingSafeEqual(String(given), expected)) throw new NotFound();
-    const id = await firstAccount(db(), "DEVELOPER", req.body ?? {}, ctxOf(req), "staff.setup_developer");
-    res.status(201).json({ id, username: String(req.body?.username ?? "").trim(), role: "DEVELOPER" });
+    const sql = db();
+    const b = req.body ?? {};
+    const username = String(b.username ?? "").trim();
+    const password = String(b.password ?? "");
+    // If the owner account already exists, the setup code lets the owner set a new password for it
+    // (same username), so the owner can recover access without e-mail. Any other username is refused.
+    const [existingDev] = await sql`select id, username from farm.employees where role = 'DEVELOPER' limit 1`;
+    if (existingDev) {
+      if (!USERNAME_RE.test(username)) throw new BadRequest("Username must be 3 to 150 characters: letters, digits and . _ @ + -");
+      checkNewPassword(password, username);
+      if (existingDev.username.toLowerCase() !== username.toLowerCase()) {
+        throw new RuleError(`The owner account already exists, with username "${existingDev.username}". Enter that username here with a new password to reset it, or sign in to the app with it.`);
+      }
+      const hash = await hashPassword(password);
+      await sql.exec`update farm.employees set password_hash = ${hash}, is_active = 1 where id = ${existingDev.id}`;
+      await sql.exec`update farm.api_tokens set revoked_at = now() where employee_id = ${existingDev.id} and revoked_at is null`;
+      await audit(sql, existingDev.id, "staff.setup_developer_reset", { targetType: "FarmEmployee", targetId: existingDev.id, ctx: ctxOf(req) });
+      return res.status(200).json({ id: existingDev.id, username: existingDev.username, role: "DEVELOPER", reset: true });
+    }
+    const id = await firstAccount(sql, "DEVELOPER", b, ctxOf(req), "staff.setup_developer");
+    res.status(201).json({ id, username, role: "DEVELOPER" });
   });
 
   // The first CEO (also usable without a developer, as in the old backend).
@@ -825,7 +844,7 @@ document.getElementById('f').addEventListener('submit', async (ev) => {
       headers:{ 'Content-Type':'application/json', 'x-setup-token': document.getElementById('t').value },
       body: JSON.stringify({ username: document.getElementById('u').value, full_name: document.getElementById('n').value, password: document.getElementById('p').value }) });
     const data = await r.json().catch(() => ({}));
-    msg.textContent = r.ok ? 'Owner account created. Sign in to the app as the developer, then remove the SETUP_TOKEN secret.' : (data.error || ('Setup failed (code ' + r.status + ').'));
+    msg.textContent = r.ok ? ((data.reset ? 'Owner password reset. ' : 'Owner account created. ') + 'Sign in to the app as the developer, then remove the SETUP_TOKEN secret.') : (data.error || ('Setup failed (code ' + r.status + ').'));
   } catch (e) { msg.textContent = 'Could not reach the server. Try again.'; }
 });
 </script></body></html>`;
