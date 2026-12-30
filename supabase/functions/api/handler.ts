@@ -756,7 +756,7 @@ route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, p
 route("GET", "flocks/alerts", MANAGERS, async ({sql}) => json({ vaccines: await farmHealthAlerts(sql), operations: await farmOperationsAlerts(sql) }));
 route("GET", "flocks/:id/insights", MANAGERS, async ({sql,params}) => json(await flockInsights(sql,Number(params[0]))));
 route("POST", "flocks/:id/operations", MANAGERS, async ({sql,user,ctx,params,body}) => json({id:await recordOperation(sql,user,Number(params[0]),await body(),ctx)},201));
-route("POST", "flocks/:id/operations/:entry/resolve", MANAGERS, async ({sql,user,ctx,params,body}) => {
+route("POST", "flocks/:id/operations/:id/resolve", MANAGERS, async ({sql,user,ctx,params,body}) => {
   await resolveOperation(sql,user,Number(params[0]),Number(params[1]),await body(),ctx); return json({ok:true});
 });
 route("POST", "flocks/:id/targets", CEO_ONLY, async ({sql,user,ctx,params,body}) => {

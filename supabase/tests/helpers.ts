@@ -13,7 +13,7 @@ export const DB_URL = Deno.env.get("TEST_DATABASE_URL") ?? "postgres://postgres@
 export const WEBHOOK_SECRET = "whsec_test_secret";
 
 // Local PostgreSQL has no Supabase Storage schema. Apply every other migration in order,
- // including newly added feature migrations, rather than silently omitting new tables.
+// including newly added feature migrations, rather than silently omitting new tables.
 const migrationsDir = new URL("../migrations/", import.meta.url);
 const MIGRATIONS = Array.from(Deno.readDirSync(migrationsDir))
   .filter(f => f.isFile && /^\d+_.+\.sql$/.test(f.name) && !f.name.endsWith("_apk_bucket.sql"))
