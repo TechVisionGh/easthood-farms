@@ -164,6 +164,7 @@ private fun AppRoot(vm: AppViewModel) {
         Screen.Reports -> ReportsScreen(vm)
         Screen.CreditList -> CreditListScreen(vm)
         is Screen.CreditDetail -> CreditDetailScreen(vm, s.id)
+        Screen.CreditSettingsScreen -> CreditSettingsScreen(vm)
         Screen.Expenses -> ExpensesScreen(vm)
         Screen.AddExpense -> AddExpenseScreen(vm)
     }

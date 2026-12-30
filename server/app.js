@@ -25,7 +25,7 @@ import { processWebhook } from "./lib/webhook.js";
 import {
   approveReset, completeReset, denyReset, pendingResets, requestReset, resetRequestUsername, setPasswordForRequest,
 } from "./lib/resets.js";
-import { emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveEmailSettings, savePayclaimSettings } from "./lib/settings.js";
+import { creditStatus, emailStatus, getEmailSettings, getReceivingNumber, payclaimStatus, saveCreditSettings, saveEmailSettings, savePayclaimSettings } from "./lib/settings.js";
 import {
   approveRequest, createProduct, dailyStock, listProducts, listRequests, lowStockAlerts, rejectRequest, submitProduction,
   submitRequest, updateProduct,
@@ -565,6 +565,11 @@ export function createApp() {
     await saveEmailSettings(db(), req.user.id, req.body ?? {}, ctxOf(req));
     res.json(await emailStatus(db()));
   });
+  route("get", "/settings/credit", CEO_PLUS, async (_req, res) => res.json(await creditStatus(db())));
+  route("post", "/settings/credit", CEO_PLUS, async (req, res) => {
+    await saveCreditSettings(db(), req.user.id, req.body ?? {}, ctxOf(req));
+    res.json(await creditStatus(db()));
+  });
   route("post", "/settings/email/test", CEO_PLUS, async (_req, res) => {
     const sql = db();
     const { ceoEmail } = await getEmailSettings(sql);
@@ -676,6 +681,7 @@ export function createApp() {
 
   // ---------------------------------------------------------------- credit sales
   route("get", "/credit", CREDIT_PEOPLE, async (req, res) => res.json({ sales: await sales.creditSales(db(), req.user, String(req.query.q ?? "")) }));
+  route("get", "/credit/summary", CREDIT_PEOPLE, async (req, res) => res.json(await sales.creditSummary(db(), req.user)));
   route("get", "/credit/:id", CREDIT_PEOPLE, async (req, res) => res.json(await sales.creditSale(db(), req.user, Number(req.params.id))));
   route("post", "/credit/:id/pay/cash", CASHIER, async (req, res) => {
     const sql = db();

@@ -9,6 +9,7 @@ import { fmt, lineTotal, MAX_CENTS, parseCents, toMoney } from "./money.js";
 import * as client from "./payclaim.js";
 import { randomHex } from "./crypto.js";
 import { reserveForSale, returnSaleStock, takeForSale } from "./stock.js";
+import { getCreditSettings } from "./settings.js";
 
 const TRANSACTION_ID_RE = /^\d{6,30}$/;
 const yymmdd = () => new Date().toISOString().slice(2, 10).replaceAll("-", "");
@@ -94,6 +95,17 @@ export async function createSale(sql, cashier, rawItems, customerName, customerP
     for (const l of picked) {
       total += lineTotal(l.quantity, l.unitPrice);
       if (total > MAX_CENTS) throw new RuleError("The sale total is too large.");
+    }
+    if (credit) {
+      const { limit } = await getCreditSettings(q);
+      if (limit > 0) {
+        const already = await customerOutstanding(q, phone);
+        if (already + total > limit * 100) {
+          throw new RuleError(
+            `This would put ${name} over the GHS ${limit} credit limit. They already owe GHS ${fmt(already)}. Take a payment first.`,
+          );
+        }
+      }
     }
     const [sale] = await q`
       insert into farm.sales (reference, cashier_id, work_session_id, branch, customer_name, customer_phone, total_amount, status, is_credit)
@@ -393,15 +405,57 @@ export async function recordCreditCash(sql, saleId, cashier, amount, ctx) {
 
 const scopedToManager = (user) => user.role === "MANAGER";
 
+/** Total a customer (by phone) still owes across all their credit sales, in cents. */
+async function customerOutstanding(q, phone) {
+  const [billed] = await q`select coalesce(sum(total_amount), 0) as t from farm.sales where customer_phone = ${phone} and status = 'CREDIT'`;
+  const [paid] = await q`
+    select coalesce(sum(p.amount), 0) as t from farm.payments p
+    join farm.sales s on s.id = p.sale_id
+    where s.customer_phone = ${phone} and s.status = 'CREDIT' and p.status = 'SUCCESSFUL'`;
+  return (parseCents(billed.t) ?? 0) - (parseCents(paid.t) ?? 0);
+}
+
 export async function creditSales(q, user, search) {
   const needle = `%${search.trim().replace(/[%_\\]/g, "")}%`;
   const scoped = scopedToManager(user);
+  const { overdueDays } = await getCreditSettings(q);
   const rows = await q`
-    select s.id from farm.sales s join farm.employees e on e.id = s.cashier_id
+    select s.id, s.created_at from farm.sales s join farm.employees e on e.id = s.cashier_id
     where s.status = 'CREDIT' and (${!scoped} or e.reports_to = ${user.id})
       and (${search.trim() === ""} or s.customer_name like ${needle} or s.customer_phone like ${needle} or s.reference like ${needle})
     order by s.created_at desc, s.id desc limit 200`;
-  return await Promise.all(rows.map((r) => saleJson(q, r.id)));
+  return await Promise.all(rows.map(async (r) => {
+    const sale = await saleJson(q, r.id);
+    const ageDays = Math.floor((Date.now() - new Date(r.created_at).getTime()) / 86400000);
+    return { ...sale, age_days: ageDays, overdue: ageDays >= overdueDays };
+  }));
+}
+
+/** For the owner and managers: who still owes, grouped by customer, biggest first, overdue flagged. */
+export async function creditSummary(q, user) {
+  const scoped = scopedToManager(user);
+  const { overdueDays } = await getCreditSettings(q);
+  const rows = await q`
+    select s.customer_name, s.customer_phone, sum(s.total_amount) as billed, min(s.created_at) as oldest, count(*) as sales,
+           coalesce((select sum(p.amount) from farm.payments p join farm.sales s2 on s2.id = p.sale_id
+                     where s2.customer_phone = s.customer_phone and s2.status = 'CREDIT' and p.status = 'SUCCESSFUL'), 0) as paid
+    from farm.sales s join farm.employees e on e.id = s.cashier_id
+    where s.status = 'CREDIT' and (${!scoped} or e.reports_to = ${user.id})
+    group by s.customer_phone, s.customer_name
+    order by billed desc`;
+  let totalOwed = 0;
+  const customers = [];
+  for (const r of rows) {
+    const owed = (parseCents(r.billed) ?? 0) - (parseCents(r.paid) ?? 0);
+    if (owed <= 0) continue;
+    totalOwed += owed;
+    const ageDays = Math.floor((Date.now() - new Date(r.oldest).getTime()) / 86400000);
+    customers.push({
+      name: r.customer_name, phone: r.customer_phone, outstanding: fmt(owed),
+      sales: Number(r.sales), oldest_days: ageDays, overdue: ageDays >= overdueDays,
+    });
+  }
+  return { total_outstanding: fmt(totalOwed), overdue_days: overdueDays, overdue_count: customers.filter((c) => c.overdue).length, customers };
 }
 
 export async function creditSale(q, user, id) {

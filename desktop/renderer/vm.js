@@ -3,7 +3,7 @@ import { two, amount } from "./format.js";
 
 const EMPTY = {
   me: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
-  resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], expenses: [],
+  resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
   expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], emailStatus: null,
 };
 
@@ -382,6 +382,12 @@ export const creditCash = (id, value) => guarded(async () => {
 export const creditMomo = (id, txn, value) => guarded(async () => {
   set({ sale: await post(`credit/${id}/pay/momo-claim`, { transaction_id: txn.trim(), amount: value.trim() }) });
   creditPaid("Mobile Money verified.");
+});
+export const loadCreditSummary = () => guarded(async () => set({ creditSummary: await get("credit/summary") }));
+export const loadCreditSettings = () => guarded(async () => set({ creditSettings: await get("settings/credit") }));
+export const saveCreditSettings = (v) => guarded(async () => {
+  set({ creditSettings: await post("settings/credit", { credit_limit: (v.limit ?? "").trim(), credit_overdue_days: (v.overdueDays ?? "").trim() }) });
+  say("Saved. New credit sales now follow these limits.");
 });
 export const totalOf = (rows, field) => two(rows.reduce((sum, r) => sum + amount(r[field]), 0));
 

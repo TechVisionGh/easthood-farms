@@ -707,16 +707,42 @@ function Reports() {
 
 function CreditList() {
   const [search, setSearch] = useState("");
-  useLoad(() => V.loadCredit());
+  useLoad(() => { V.loadCredit(); if (!vm.isCashier) V.loadCreditSummary(); });
+  const sum = vm.creditSummary;
+  const overdue = vm.creditSales.filter((s) => s.overdue).length;
   return html`<${Page} title="Credit customers">
     <p>Customers who took goods and still owe money. Open one to ${vm.isCashier ? "record a payment" : "see the details"}.</p>
+    ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("CreditSettings")}>Credit limit & overdue settings<//><//>`}
+    ${!vm.isCashier && sum && sum.customers.length > 0 && html`
+      <${Section} title="Who still owes">
+        <p class="total">Total owed: GHS ${sum.total_outstanding}${sum.overdue_count > 0 ? ` · ${sum.overdue_count} overdue (older than ${sum.overdue_days} days)` : ""}.</p>
+        <ul class="rows">${sum.customers.map((c) => html`<${Row} key=${c.phone} title=${c.name}>
+          <span>Owes GHS ${c.outstanding} across ${c.sales} ${c.sales === 1 ? "sale" : "sales"}.${c.overdue ? ` Overdue — oldest ${c.oldest_days} days.` : ""} </span><span>${c.phone}</span><//>`)}</ul><//>`}
     <form class="narrow left" role="search" onSubmit=${form(() => free() && V.loadCredit(search))}>
       <${Field} label="Search by name, phone or sale number" value=${search} onInput=${setSearch} />
       <${Btn} submit secondary enabled=${free()}>Search<//></form>
-    <p class="total" role="status">Total owed: GHS ${V.totalOf(vm.creditSales, "outstanding")} across ${vm.creditSales.length} ${vm.creditSales.length === 1 ? "sale" : "sales"}.</p>
+    <p class="total" role="status">Total owed: GHS ${V.totalOf(vm.creditSales, "outstanding")} across ${vm.creditSales.length} ${vm.creditSales.length === 1 ? "sale" : "sales"}${overdue > 0 ? `, ${overdue} overdue` : ""}.</p>
     ${vm.creditSales.length === 0 && free() && html`<p>Nobody owes money right now.</p>`}
     <ul class="rows">${vm.creditSales.map((s) => html`<${Row} key=${s.id} title=${s.customer_name} onClick=${() => V.go("CreditDetail", { id: s.id })}>
-      <span>Owes GHS ${s.outstanding} of GHS ${s.total}. </span><span>${s.customer_phone}, ${s.reference}, ${prettyTime(s.created_at)}</span><//>`)}</ul><//>`;
+      <span>Owes GHS ${s.outstanding} of GHS ${s.total}.${s.overdue ? ` Overdue (${s.age_days} days).` : ""} </span><span>${s.customer_phone}, ${s.reference}, ${prettyTime(s.created_at)}</span><//>`)}</ul><//>`;
+}
+
+function CreditSettings() {
+  useLoad(V.loadCreditSettings);
+  const [v, bind, clear] = useForm({ limit: "", overdueDays: "" });
+  const c = vm.creditSettings;
+  if (!c) return html`<${Page} title="Credit limits"><p>Loading...</p><//>`;
+  const filled = v.limit.trim() || v.overdueDays.trim();
+  return html`<${Page} title="Credit limits"><${Grid}>
+    <${Section} title="Where things stand">
+      <p>Credit limit per customer: ${c.credit_limit > 0 ? `GHS ${c.credit_limit}` : "no limit"}</p>
+      <p>A balance counts as overdue after ${c.credit_overdue_days} days.</p><//>
+    <${Section} title="Change the limits">
+      <p>These apply to new credit sales, for every cashier. A new credit sale is refused when it would push a customer over the limit. Leave a box empty to keep what is saved.</p>
+      <${Field} label="Credit limit per customer (GHS, 0 for no limit)" mode="numeric" ...${bind("limit")} />
+      <${Field} label="Overdue after (days)" mode="numeric" ...${bind("overdueDays")} />
+      <${Btn} enabled=${free() && filled} onClick=${async () => { if (await V.saveCreditSettings(v)) clear(); }}>Save<//><//>
+  <//><//>`;
 }
 
 function CreditDetail({ id }) {
@@ -903,6 +929,6 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
-  AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail,
+  AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
   Expenses, AddExpense, Flocks, RecordFlocks,
 };

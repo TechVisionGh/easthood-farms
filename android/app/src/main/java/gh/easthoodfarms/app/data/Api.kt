@@ -323,6 +323,10 @@ class Api(
         call("POST", "credit/$id/pay/cash", JSONObject().put("amount", amount)).toSale()
     suspend fun creditMomo(id: Long, txn: String, amount: String): Sale =
         call("POST", "credit/$id/pay/momo-claim", JSONObject().put("transaction_id", txn).put("amount", amount)).toSale()
+    suspend fun creditSummary(): CreditSummary = call("GET", "credit/summary").toCreditSummary()
+    suspend fun creditSettings(): CreditSettings = call("GET", "settings/credit").toCreditSettings()
+    suspend fun saveCreditSettings(limit: String, overdueDays: String): CreditSettings =
+        call("POST", "settings/credit", JSONObject().put("credit_limit", limit).put("credit_overdue_days", overdueDays)).toCreditSettings()
 
     // ---- expenses and the daily record
     suspend fun expenseOptions(): ExpenseOptions {

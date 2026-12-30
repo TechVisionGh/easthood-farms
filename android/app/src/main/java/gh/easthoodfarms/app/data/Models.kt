@@ -95,12 +95,18 @@ data class Sale(
     val completedAt: String?,
     val items: List<SaleItem>,
     val payments: List<Payment>,
+    val overdue: Boolean = false,
+    val ageDays: Int = 0,
 ) {
     val pendingPayment: Payment? get() = payments.firstOrNull { it.status == "PENDING" }
     val isOpen get() = status == "OPEN"
     val onCredit get() = status == "CREDIT"
     val isPaid get() = status == "PAID"
 }
+
+data class CreditCustomer(val name: String, val phone: String, val outstanding: String, val sales: Int, val oldestDays: Int, val overdue: Boolean)
+data class CreditSummary(val totalOutstanding: String, val overdueDays: Int, val overdueCount: Int, val customers: List<CreditCustomer>)
+data class CreditSettings(val limit: Int, val overdueDays: Int)
 
 fun JSONObject.toSale(): Sale = Sale(
     id = getLong("id"),
@@ -125,7 +131,24 @@ fun JSONObject.toSale(): Sale = Sale(
             code = it.str("code"), expiresAt = it.str("expires_at"), failureReason = it.optString("failure_reason", ""),
         )
     },
+    overdue = optBoolean("overdue", false),
+    ageDays = optInt("age_days", 0),
 )
+
+fun JSONObject.toCreditSummary(): CreditSummary = CreditSummary(
+    totalOutstanding = optString("total_outstanding", "0.00"),
+    overdueDays = optInt("overdue_days", 30),
+    overdueCount = optInt("overdue_count", 0),
+    customers = list("customers").map {
+        CreditCustomer(
+            name = it.optString("name", ""), phone = it.optString("phone", ""),
+            outstanding = it.optString("outstanding", "0.00"), sales = it.optInt("sales", 0),
+            oldestDays = it.optInt("oldest_days", 0), overdue = it.optBoolean("overdue", false),
+        )
+    },
+)
+
+fun JSONObject.toCreditSettings(): CreditSettings = CreditSettings(limit = optInt("credit_limit", 0), overdueDays = optInt("credit_overdue_days", 30))
 
 data class Position(val latitude: String, val longitude: String, val accuracyM: Double?, val at: String)
 

@@ -389,6 +389,27 @@ test("a credit sale is owed, and can be paid back part in cash", async () => {
   assert.equal(list.body.sales.length, 1);
 });
 
+test("a credit limit blocks a sale that would push a customer over it, and the owner summary totals what is owed", async () => {
+  const ceo = await makePerson("CEO");
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("50.00", "Layer feed");
+  const set = await api("POST", "settings/credit", { token: ceo.token, json: { credit_limit: "120", credit_overdue_days: "14" } });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.credit_limit, 120);
+  // First credit sale of GHS 100 is under the limit and goes through.
+  const first = await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "2" }], credit: true, customer_name: "Kofi Mensah", customer_phone: "0201234567" } });
+  assert.equal(first.body.status, "CREDIT");
+  // A second GHS 100 for the same customer would be 200 total -> over 120 -> refused.
+  const over = await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "2" }], credit: true, customer_name: "Kofi Mensah", customer_phone: "0201234567" } });
+  assert.equal(over.status, 409);
+  assert.match(over.body.error, /credit limit/i);
+  // The owner's "who still owes" summary shows Kofi owing exactly 100.
+  const summary = await api("GET", "credit/summary", { token: ceo.token });
+  assert.equal(summary.body.total_outstanding, "100.00");
+  const kofi = summary.body.customers.find((c) => c.phone === "0201234567");
+  assert.equal(kofi.outstanding, "100.00");
+});
+
 test("expenses: a manager records, a salary needs a payee, and the CEO voids with a reason", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");

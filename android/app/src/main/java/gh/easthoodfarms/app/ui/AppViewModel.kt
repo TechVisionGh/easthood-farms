@@ -55,6 +55,7 @@ sealed interface Screen {
     data object Reports : Screen
     data object CreditList : Screen
     data class CreditDetail(val id: Long) : Screen
+    data object CreditSettingsScreen : Screen
     data object Expenses : Screen
     data object AddExpense : Screen
     data object Flocks : Screen
@@ -111,6 +112,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var stockRequests by mutableStateOf<List<StockRequest>>(emptyList())
         private set
     var creditSales by mutableStateOf<List<Sale>>(emptyList())
+        private set
+    var creditSummary by mutableStateOf<CreditSummary?>(null)
+        private set
+    var creditSettings by mutableStateOf<CreditSettings?>(null)
         private set
     var expenses by mutableStateOf<List<Expense>>(emptyList())
         private set
@@ -670,9 +675,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- credit
 
-    fun loadCredit(search: String = "") = guarded { creditSales = api.creditList(search) }
+    fun loadCredit(search: String = "") = guarded {
+        creditSales = api.creditList(search)
+        if (!me!!.isCashier) creditSummary = api.creditSummary()
+    }
 
     fun loadCreditSale(id: Long) = guarded { sale = api.creditSale(id) }
+
+    fun loadCreditSettings() = guarded { creditSettings = api.creditSettings() }
+
+    fun saveCreditSettings(limit: String, overdueDays: String) = guarded {
+        creditSettings = api.saveCreditSettings(limit.trim(), overdueDays.trim())
+        message = "Saved. New credit sales now follow these limits."
+    }
 
     fun creditCash(id: Long, amount: String) = guarded {
         val s = api.creditPayCash(id, amount.trim())

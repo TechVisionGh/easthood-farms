@@ -17,6 +17,8 @@ export const SETTING_KEYS = {
   ceoEmail: "ceo_email",
   gmailUser: "gmail_user",
   gmailAppPassword: "gmail_app_password",
+  creditLimit: "credit_limit",
+  creditOverdueDays: "credit_overdue_days",
 };
 
 const SECRET_KEYS = [SETTING_KEYS.apiKey, SETTING_KEYS.webhookSecret, SETTING_KEYS.brevoApiKey, SETTING_KEYS.gmailAppPassword];
@@ -179,6 +181,44 @@ export async function saveEmailSettings(q, actorId, input, ctx) {
   await q.begin(async (tx) => {
     for (const [k, v, isSecret] of prepared) await upsert(tx, k, v, isSecret, actorId);
     await audit(tx, actorId, "settings.email_updated", { targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx });
+  });
+  return changes.map((c) => c[0]);
+}
+
+// ---- credit controls: a per-customer limit (GHS, 0 = no limit) and when a debt counts as overdue.
+export async function getCreditSettings(q = db()) {
+  const rows = await stored(q);
+  const limit = Number(rows.get(SETTING_KEYS.creditLimit)?.value);
+  const days = Number(rows.get(SETTING_KEYS.creditOverdueDays)?.value);
+  return {
+    limit: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : 0,
+    overdueDays: Number.isFinite(days) && days >= 1 ? Math.round(days) : 30,
+  };
+}
+
+export async function creditStatus(q) {
+  const s = await getCreditSettings(q);
+  return { credit_limit: s.limit, credit_overdue_days: s.overdueDays };
+}
+
+export async function saveCreditSettings(q, actorId, input, ctx) {
+  const changes = [];
+  const rawLimit = cleaned(String(input.credit_limit ?? ""));
+  if (rawLimit !== "") {
+    const lim = Math.round(Number(rawLimit));
+    if (!Number.isFinite(lim) || lim < 0) throw new BadRequest("Enter the credit limit as a number in GHS, or 0 for no limit.");
+    changes.push([SETTING_KEYS.creditLimit, String(lim), false]);
+  }
+  const rawDays = cleaned(String(input.credit_overdue_days ?? ""));
+  if (rawDays !== "") {
+    const d = Math.round(Number(rawDays));
+    if (!Number.isFinite(d) || d < 1 || d > 365) throw new BadRequest("Overdue after must be between 1 and 365 days.");
+    changes.push([SETTING_KEYS.creditOverdueDays, String(d), false]);
+  }
+  if (changes.length === 0) throw new BadRequest("Nothing to save. Fill in at least one box.");
+  await q.begin(async (tx) => {
+    for (const [k, v, isSecret] of changes) await upsert(tx, k, v, isSecret, actorId);
+    await audit(tx, actorId, "settings.credit_updated", { targetType: "AppSettings", detail: { fields: changes.map((c) => c[0]) }, ctx });
   });
   return changes.map((c) => c[0]);
 }

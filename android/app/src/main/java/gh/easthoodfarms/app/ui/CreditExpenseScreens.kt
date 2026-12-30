@@ -33,12 +33,37 @@ fun CreditListScreen(vm: AppViewModel) {
     var search by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { vm.loadCredit() }
     val total = vm.creditSales.sumOf { (it.outstanding.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) }
+    val overdue = vm.creditSales.count { it.overdue }
+    val isCeo = vm.me?.isCeoLike == true
+    val notCashier = vm.me?.isCashier != true
+    val sum = vm.creditSummary
 
     ScreenScaffold("Credit customers", vm) {
         Text("Customers who took goods and still owe money. Open one to record a payment.")
+        if (isCeo) BigButton("Credit limit & overdue settings", secondary = true, enabled = !vm.busy) {
+            vm.go(Screen.CreditSettingsScreen)
+        }
+        if (notCashier && sum != null && sum.customers.isNotEmpty()) {
+            Section("Who still owes") {
+                Text("Total owed: GHS ${sum.totalOutstanding}" +
+                    if (sum.overdueCount > 0) "  —  ${sum.overdueCount} overdue (older than ${sum.overdueDays} days)" else "",
+                    fontWeight = FontWeight.Bold)
+                sum.customers.forEach { c ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(c.name, fontWeight = FontWeight.Bold)
+                            Text("Owes GHS ${c.outstanding} across ${c.sales} sale(s)" +
+                                if (c.overdue) "  —  overdue, oldest ${c.oldestDays} days" else "")
+                            Text(c.phone)
+                        }
+                    }
+                }
+            }
+        }
         Field("Search by name, phone or sale number", search, { search = it })
         BigButton("Search", secondary = true, enabled = !vm.busy) { vm.loadCredit(search) }
-        Text("Total owed: GHS ${total.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()} across ${vm.creditSales.size} sale(s).",
+        Text("Total owed: GHS ${total.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()} across ${vm.creditSales.size} sale(s)" +
+            if (overdue > 0) ", $overdue overdue" else ".",
             fontWeight = FontWeight.Bold)
         if (vm.creditSales.isEmpty() && !vm.busy) Text("Nobody owes money right now.")
         vm.creditSales.forEach { s ->
@@ -48,9 +73,33 @@ fun CreditListScreen(vm: AppViewModel) {
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(s.customerName, fontWeight = FontWeight.Bold)
-                    Text("Owes GHS ${s.outstanding} of GHS ${s.total}")
+                    Text("Owes GHS ${s.outstanding} of GHS ${s.total}" + if (s.overdue) "  —  overdue (${s.ageDays} days)" else "")
                     Text("${s.customerPhone}  |  ${s.reference}  |  ${prettyTime(s.createdAt)}")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun CreditSettingsScreen(vm: AppViewModel) {
+    var limit by rememberSaveable { mutableStateOf("") }
+    var days by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.loadCreditSettings() }
+    val c = vm.creditSettings
+
+    ScreenScaffold("Credit limits", vm) {
+        if (c == null) { Text("Loading..."); return@ScreenScaffold }
+        Section("Where things stand") {
+            Text(if (c.limit > 0) "Credit limit per customer: GHS ${c.limit}" else "Credit limit per customer: no limit")
+            Text("A balance counts as overdue after ${c.overdueDays} days.")
+        }
+        Section("Change the limits") {
+            Text("These apply to new credit sales, for every cashier. A new credit sale is refused when it would push a customer over the limit. Leave a box empty to keep what is saved.")
+            Field("Credit limit per customer (GHS, 0 for no limit)", limit, { limit = it }, keyboard = KeyboardType.Number)
+            Field("Overdue after (days)", days, { days = it }, keyboard = KeyboardType.Number)
+            BigButton("Save", enabled = !vm.busy && (limit.isNotBlank() || days.isNotBlank())) {
+                vm.saveCreditSettings(limit, days); limit = ""; days = ""
             }
         }
     }
