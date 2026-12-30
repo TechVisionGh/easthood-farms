@@ -184,7 +184,7 @@ data class TeamMember(
     val id: Long, val username: String, val name: String, val role: String,
     val branch: String, val active: Boolean, val reportsTo: Long?,
 ) {
-    val roleLabel get() = if (role == "MANAGER") "Manager" else "Cashier"
+    val roleLabel get() = when (role) { "MANAGER" -> "Production Manager"; "CEO" -> "General Manager"; "DEVELOPER" -> "Owner"; else -> "Cashier" }
 }
 
 fun JSONObject.toTeamMember(): TeamMember = TeamMember(
@@ -243,7 +243,7 @@ fun JSONObject.toUnmatched(): UnmatchedPayment = UnmatchedPayment(
 // ---------------------------------------------------------------- password resets and email setup
 
 data class ResetRequest(val id: Long, val username: String, val name: String, val role: String, val requestedAt: String) {
-    val roleLabel get() = if (role == "MANAGER") "Manager" else "Cashier"
+    val roleLabel get() = when (role) { "MANAGER" -> "Production Manager"; "CEO" -> "General Manager"; "DEVELOPER" -> "Owner"; else -> "Cashier" }
 }
 
 fun JSONObject.toResetRequest(): ResetRequest = ResetRequest(

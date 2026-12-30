@@ -108,9 +108,13 @@ fun TeamScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadTeam() }
     val isCeo = vm.me?.isCeoLike == true
     ScreenScaffold("Team and accounts", vm) {
-        if (isCeo) BigButton("Add a manager") { vm.go(Screen.AddPerson("MANAGER")) }
-        if (isCeo) BigButton("Add a cashier", secondary = true) { vm.go(Screen.AddPerson("CASHIER")) }
-        else Text("Only the CEO can add managers and cashiers. Ask the CEO if someone new needs an account.")
+        if (isCeo) {
+            if (vm.me?.role == "DEVELOPER") BigButton("Add a general manager") { vm.go(Screen.AddPerson("CEO")) }
+            BigButton("Add a production manager") { vm.go(Screen.AddPerson("MANAGER")) }
+            BigButton("Add a cashier", secondary = true) { vm.go(Screen.AddPerson("CASHIER")) }
+        } else {
+            Text("Only a manager can add accounts. Ask your general manager if someone new needs an account.")
+        }
         if (vm.team.isEmpty() && !vm.busy) Text("Nobody has been added yet.")
         vm.team.forEach { m ->
             val summary = "${m.name}. ${m.roleLabel}. ${if (m.active) "Active" else "Suspended"}."
@@ -167,7 +171,7 @@ fun AddPersonScreen(vm: AppViewModel, role: String) {
     var managerId by rememberSaveable { mutableStateOf(-1L) }
     var show by rememberSaveable { mutableStateOf(false) }
 
-    val label = if (role == "MANAGER") "manager" else "cashier"
+    val label = when (role) { "CEO" -> "general manager"; "MANAGER" -> "production manager"; else -> "cashier" }
     val ready = name.isNotBlank() && username.trim().length >= 3 && password.length >= 10 &&
         (!needsManager || managerId > 0)
 
@@ -183,7 +187,7 @@ fun AddPersonScreen(vm: AppViewModel, role: String) {
         if (needsManager) {
             Section("Who does this cashier report to?") {
                 if (managers.isEmpty()) {
-                    Text("Add a manager first. Every cashier reports to a manager.")
+                    Text("Add a production manager first. Every cashier reports to one.")
                 }
                 managers.forEach { m ->
                     Row(

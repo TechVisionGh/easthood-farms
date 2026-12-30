@@ -414,7 +414,9 @@ function StaffDetail({ id }) {
 function Team() {
   useLoad(V.loadTeam);
   return html`<${Page} title="Team and accounts">
-    ${vm.isCeo ? html`<${Actions}><${Btn} onClick=${() => V.go("AddPerson", { role: "MANAGER" })}>Add a manager<//>
+    ${vm.isCeo ? html`<${Actions}>
+        ${vm.isDeveloper && html`<${Btn} onClick=${() => V.go("AddPerson", { role: "CEO" })}>Add a general manager<//>`}
+        <${Btn} secondary=${vm.isDeveloper} onClick=${() => V.go("AddPerson", { role: "MANAGER" })}>Add a production manager<//>
         <${Btn} secondary onClick=${() => V.go("AddPerson", { role: "CASHIER" })}>Add a cashier<//><//>`
       : html`<p>Only the CEO can add managers and cashiers. Ask the CEO if someone new needs an account.</p>`}
     ${vm.team.length === 0 && free() && html`<p>Nobody has been added yet.</p>`}
@@ -448,7 +450,7 @@ function AddPerson({ role }) {
   const [show, setShow] = useState(false);
   const cashier = role === "CASHIER";
   const managers = vm.team.filter((m) => m.role === "MANAGER" && m.active);
-  const label = cashier ? "cashier" : "manager";
+  const label = roleLabel(role).toLowerCase();
   const ready = v.full_name.trim() && v.username.trim().length >= 3 && v.password.length >= 10 && (!cashier || manager);
   return html`<${Page} title=${`Add a ${label}`}><${Grid}>
     <${Section} title="Details">
@@ -459,8 +461,8 @@ function AddPerson({ role }) {
       <${Field} label="Phone number (optional)" type="tel" ...${bind("phone")} />
       <${Field} label="Branch" ...${bind("branch")} /><//>
     ${cashier && html`<${Section} title="Who does this cashier report to?">
-      ${managers.length === 0 && free() && html`<p>Add a manager first. Every cashier reports to a manager.</p>`}
-      <${Radios} legend="Manager" hideLegend options=${managers.map((m) => [m.id, m.name])} value=${manager} onChange=${setManager} /><//>`}<//>
+      ${managers.length === 0 && free() && html`<p>Add a production manager first. Every cashier reports to one.</p>`}
+      <${Radios} legend="Production manager" hideLegend options=${managers.map((m) => [m.id, m.name])} value=${manager} onChange=${setManager} /><//>`}<//>
     ${!ready && html`<p>Fill in the name, a username of 3 or more characters and a password of 10 or more${cashier ? ", and choose the manager" : ""}.</p>`}
     <${Actions}><${Btn} enabled=${free() && ready} onClick=${() => V.createStaff({
       role, password: v.password, full_name: v.full_name.trim(), username: v.username.trim(), phone: v.phone.trim(), branch: v.branch.trim(),

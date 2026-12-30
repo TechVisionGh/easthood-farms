@@ -500,7 +500,7 @@ export function createApp() {
       const requested = Number(b.reports_to);
       reportsTo = Number.isInteger(requested) ? requested : -1;
       const [mgr] = await sql`select id from farm.employees where id = ${reportsTo} and role = 'MANAGER' and is_active`;
-      if (!mgr) throw new BadRequest("Choose the manager this cashier reports to.");
+      if (!mgr) throw new BadRequest("Choose the production manager this cashier reports to.");
     }
     const hash = await hashPassword(password);
     try {

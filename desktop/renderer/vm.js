@@ -259,7 +259,7 @@ export const createStaff = (person) => guarded(async () => {
   await post("staff", person);
   set({ team: (await get("team")).team });
   back();
-  say(`${person.role === "MANAGER" ? "Manager" : "Cashier"} account created. They can sign in now.`);
+  say(`${person.role === "CEO" ? "General Manager" : person.role === "MANAGER" ? "Production Manager" : "Cashier"} account created. They can sign in now.`);
 });
 export const resetPassword = (id, password) => guarded(async () => {
   await post(`staff/${id}/reset-password`, { password });

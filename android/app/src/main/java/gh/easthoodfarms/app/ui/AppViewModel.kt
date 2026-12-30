@@ -512,7 +512,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         api.createStaff(username.trim(), password, role, fullName.trim(), phone.trim(), branch.trim(), reportsTo)
         team = api.team()
         back()
-        message = "${if (role == "MANAGER") "Manager" else "Cashier"} account created. They can sign in now."
+        message = "${when (role) { "CEO" -> "General Manager"; "MANAGER" -> "Production Manager"; else -> "Cashier" }} account created. They can sign in now."
     }
 
     fun resetPassword(id: Long, password: String) = guarded {
