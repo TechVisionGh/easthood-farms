@@ -84,10 +84,6 @@ export async function assertCanSell(q: Sql, cashier: Employee): Promise<Row> {
   }
   const session = await openSession(q, cashier.id);
   if (!session) throw new RuleError("Clock in before making sales.");
-  if (c.requireLocationForShift) {
-    const [consent] = await q`select 1 as ok from farm.location_consents where employee_id = ${cashier.id} and granted`;
-    if (!consent) throw new RuleError("Location sharing must be allowed while you work.");
-  }
   return session;
 }
 

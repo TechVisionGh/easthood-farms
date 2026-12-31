@@ -165,83 +165,35 @@ t("KYC photos and the full ID number are scoped to supervisors and audited", asy
 const approve = (id: number) => sql`insert into farm.kyc_profiles (employee_id, status) values (${id}, 'APPROVED')
   on conflict (employee_id) do update set status = 'APPROVED'`;
 
-// Clock-in is strict: the CEO must save the workplace first, and a position must be fresh, precise and inside it.
-const setWorkplace = (token: string, latitude: number, longitude: number, radius_m = 100) =>
-  api("POST", "settings/workplace", { token, json: { name: "Farm", latitude: String(latitude), longitude: String(longitude), radius_m: String(radius_m) } });
-const fix = (latitude: number, longitude: number, accuracy = 10) => ({ latitude, longitude, accuracy, recorded_at_ms: Date.now() });
-
-t("nobody can clock in until the CEO saves the workplace", async () => {
+t("clock-in ignores legacy workplace settings and GPS, but requires approved KYC", async () => {
   const ceo = await makePerson("CEO");
   const c = await makePerson("CASHIER");
+  await sql`insert into farm.app_settings (key, value, is_secret, updated_by)
+    values ('workplace_geofence', '{"name":"Old farm","latitude":6.6885,"longitude":-1.6244,"radius_m":25}', false, ${ceo.id})
+    on conflict (key) do update set value = excluded.value`;
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: {} })).status, 409);
   await approve(c.id);
-  await api("POST", "location/consent", { token: c.token, json: { granted: true } });
-  const refused = await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6885, -1.6244) });
-  assert.equal(refused.status, 409);
-  assert.match(refused.body.error ?? JSON.stringify(refused.body), /CEO sets the workplace/);
-  assert.equal((await setWorkplace(ceo.token, 6.6885, -1.6244)).status, 200);
-  // 300 metres away is outside a 100 metre workplace.
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6912, -1.6244) })).status, 409);
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: { ...fix(6.6885, -1.6244), mock: true } })).status, 409, "simulated location");
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6885, -1.6244, 80) })).status, 409, "too rough");
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6886, -1.6244) })).status, 200);
-});
-
-t("clock-in needs approved KYC, consent and a device position", async () => {
-  const c = await makePerson("CASHIER");
-  await setWorkplace((await makePerson("CEO")).token, 6.6885, -1.6244);
-  const here = fix(6.6885, -1.6244);
-  const noKyc = await api("POST", "shift/clock-in", { token: c.token, json: here });
-  assert.equal(noKyc.status, 409);
-  await approve(c.id);
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: here })).status, 409, "no consent yet");
-  await api("POST", "location/consent", { token: c.token, json: { granted: true } });
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: {} })).status, 409, "no position");
-  const ok = await api("POST", "shift/clock-in", { token: c.token, json: here });
+  const ok = await api("POST", "shift/clock-in", { token: c.token, json: { latitude: 0, longitude: 0, accuracy: 100, mock: true } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.clocked_in, true);
-  const pings = await sql`select kind from farm.location_pings where employee_id = ${c.id}`;
-  assert.equal(pings.length, 1);
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: here })).status, 409, "already in");
+  assert.equal(ok.body.policy.require_location, false);
+  assert.equal(ok.body.policy.workplace_configured, false);
+  const [shift] = await sql`select clock_in_latitude, clock_in_longitude from farm.work_sessions where employee_id = ${c.id}`;
+  assert.equal(shift.clock_in_latitude, null);
+  assert.equal(shift.clock_in_longitude, null);
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: {} })).status, 409);
+  const sale = await api("POST", "sales", { token: c.token, json: { items: [{ product_id: await stockedProduct("5"), quantity: "1" }] } });
+  assert.equal(sale.status, 201);
 });
 
-t("points are only accepted with consent and an open shift; bad points are dropped, not retried", async () => {
-  const c = await makePerson("CASHIER");
+t("legacy location uploads are discarded even for an open shift", async () => {
+  const { cashier } = await readyCashier();
   const point = { latitude: 6.69, longitude: -1.62, accuracy: 12 };
-  const before = await api("POST", "location/points", { token: c.token, json: { points: [point] } });
-  assert.deepEqual(before.body, { accepted: 0, rejected: 1 });
-
-  const { cashier } = await readyCashier();
-  const now = Date.now();
-  const r = await api("POST", "location/points", {
-    token: cashier.token,
-    json: {
-      points: [
-        { ...point, recorded_at_ms: now - 30 * 60_000 },
-        { ...point, recorded_at_ms: now - 49 * 3_600_000 }, // too old
-        { ...point, recorded_at_ms: now + 3_600_000 }, // future
-        { latitude: 999, longitude: 0 }, // out of range
-        { kind: "PERMISSION_DENIED" },
-        { kind: "NOPE" },
-      ],
-    },
-  });
-  assert.deepEqual(r.body, { accepted: 2, rejected: 4 });
-  const [row] = await sql`select recorded_at, received_at from farm.location_pings
-                          where employee_id = ${cashier.id} and accuracy_m is not null`;
-  const gap = new Date(row.received_at).getTime() - new Date(row.recorded_at).getTime();
-  assert.ok(gap > 29 * 60_000 && gap < 31 * 60_000, "device time is kept");
-
-  assert.equal((await api("POST", "location/points", { token: cashier.token, json: { points: [] } })).status, 400);
-  const many = Array.from({ length: 101 }, () => point);
-  assert.equal((await api("POST", "location/points", { token: cashier.token, json: { points: many } })).status, 400);
-});
-
-t("withdrawn consent stops points and blocks clock-in", async () => {
-  const { cashier } = await readyCashier();
-  await api("POST", "location/consent", { token: cashier.token, json: { granted: false } });
-  const r = await api("POST", "location/points", { token: cashier.token, json: { points: [{ latitude: 1, longitude: 1 }] } });
+  const r = await api("POST", "location/points", { token: cashier.token, json: { points: [point] } });
   assert.deepEqual(r.body, { accepted: 0, rejected: 1 });
-  assert.equal((await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id: await stockedProduct("5"), quantity: "1" }] } })).status, 409);
+  assert.equal((await sql`select id from farm.location_pings where employee_id = ${cashier.id}`).length, 0);
+  assert.equal((await api("POST", "location/points", { token: cashier.token, json: { points: [] } })).status, 400);
+  assert.equal((await api("POST", "location/points", { token: cashier.token, json: { points: Array(101).fill(point) } })).status, 400);
 });
 
 t("cannot clock out with an open sale", async () => {
@@ -254,26 +206,15 @@ t("cannot clock out with an open sale", async () => {
   assert.equal(ok.body.clocked_in, false);
 });
 
-t("manager sees only their own cashiers, with state and a permission-denied event", async () => {
+t("manager sees only their own cashiers and attendance", async () => {
   const { cashier, manager } = await readyCashier();
   const { cashier: stranger } = await readyCashier();
-  await api("POST", "location/points", { token: cashier.token, json: { points: [{ latitude: 6.69, longitude: -1.62 }] } });
-
-  let list = await api("GET", "staff", { token: manager.token });
+  const list = await api("GET", "staff", { token: manager.token });
   assert.deepEqual(list.body.staff.map((s: any) => s.id), [cashier.id]);
-  assert.equal(list.body.staff[0].state, "Location active");
-
-  await api("POST", "location/points", { token: cashier.token, json: { points: [{ kind: "PERMISSION_DENIED" }] } });
-  list = await api("GET", "staff", { token: manager.token });
-  assert.equal(list.body.staff[0].state, "Location blocked on device");
-
-  await sql`update farm.location_pings set received_at = now() - interval '1 hour' where employee_id = ${cashier.id}`;
-  list = await api("GET", "staff", { token: manager.token });
-  assert.equal(list.body.staff[0].state, "No recent location");
-
+  assert.equal(list.body.staff[0].state, "On shift");
   const detail = await api("GET", `staff/${cashier.id}`, { token: manager.token });
   assert.equal(detail.status, 200);
-  assert.ok(detail.body.events.some((e: any) => e.kind === "PERMISSION_DENIED"));
+  assert.equal(detail.body.events.length, 0);
   assert.equal(detail.body.shifts.length, 1);
   assert.equal((await api("GET", `staff/${stranger.id}`, { token: manager.token })).status, 404);
 });
@@ -328,29 +269,24 @@ t("reset password and suspend revoke the person's sessions, within scope only", 
   assert.equal((await api("GET", "me", { token: login.body.token })).status, 401);
 });
 
-t("managers clock in and out with location, and the CEO monitors them", async () => {
+t("managers clock in and out without location, and the CEO sees their shifts", async () => {
   const ceo = await makePerson("CEO");
   const mgr = await makePerson("MANAGER");
   const other = await makePerson("MANAGER");
-  await setWorkplace(ceo.token, 6.69, -1.62);
-  const here = fix(6.69, -1.62);
-  assert.equal((await api("POST", "shift/clock-in", { token: mgr.token, json: here })).status, 409, "needs location consent first");
-  assert.equal((await api("POST", "location/consent", { token: mgr.token, json: { granted: true } })).status, 200);
-  assert.equal((await api("POST", "shift/clock-in", { token: mgr.token, json: {} })).status, 409, "needs a device position");
-  const on = await api("POST", "shift/clock-in", { token: mgr.token, json: here });
+  const on = await api("POST", "shift/clock-in", { token: mgr.token, json: {} });
   assert.equal(on.status, 200);
   assert.equal(on.body.clocked_in, true, "no KYC is needed for managers");
-  assert.equal((await api("POST", "location/points", { token: mgr.token, json: { points: [{ latitude: 6.7, longitude: -1.6 }] } })).body.accepted, 1);
+  assert.equal((await api("POST", "location/points", { token: mgr.token, json: { points: [{ latitude: 6.7, longitude: -1.6 }] } })).body.accepted, 0);
 
   const list = await api("GET", "staff", { token: ceo.token });
   const row = list.body.staff.find((r: any) => r.id === mgr.id);
   assert.equal(row.role, "MANAGER");
   assert.equal(row.on_shift, true);
-  assert.equal(row.state, "Location active");
+  assert.equal(row.state, "On shift");
   const detail = await api("GET", `staff/${mgr.id}`, { token: ceo.token });
   assert.equal(detail.status, 200);
   assert.equal(detail.body.shifts.length, 1);
-  assert.ok(detail.body.events.length >= 1);
+  assert.equal(detail.body.events.length, 0);
 
   // A manager cannot see another manager, and managers never appear in a manager's own list.
   assert.equal((await api("GET", `staff/${mgr.id}`, { token: other.token })).status, 404);
@@ -358,7 +294,7 @@ t("managers clock in and out with location, and the CEO monitors them", async ()
   // KYC decisions still apply to cashiers only.
   assert.equal((await api("POST", `staff/${mgr.id}/kyc/decision`, { token: ceo.token, json: { decision: "approve" } })).status, 404);
 
-  const off = await api("POST", "shift/clock-out", { token: mgr.token, json: here });
+  const off = await api("POST", "shift/clock-out", { token: mgr.token, json: {} });
   assert.equal(off.body.clocked_in, false);
   const after = await api("GET", `staff/${mgr.id}`, { token: ceo.token });
   assert.equal(after.body.on_shift, false);

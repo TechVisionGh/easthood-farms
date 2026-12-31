@@ -1,10 +1,7 @@
 package gh.easthoodfarms.app.ui
 
-import android.Manifest
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import gh.easthoodfarms.app.location.hasLocationPermission
 
 // ------------------------------------------------------------------ sign in
 
@@ -93,33 +89,11 @@ internal fun RoleOptions(selected: String, onSelect: (String) -> Unit) {
 
 // ------------------------------------------------------------------ cashier home (KYC, consent, clock in)
 
-private fun permissionsToAsk(): Array<String> {
-    val list = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-    if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
-    return list.toTypedArray()
-}
-
 @Composable
 fun CashierHomeScreen(vm: AppViewModel) {
     val me = vm.me ?: return
-    val ctx = LocalContext.current
-    var pending by rememberSaveable { mutableStateOf("") }
-
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-        if (hasLocationPermission(ctx)) {
-            when (pending) {
-                "consent" -> vm.setConsent(true)
-                "clockin" -> vm.clockIn()
-            }
-        } else {
-            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow Location.")
-        }
-        pending = ""
-    }
-
     ScreenScaffold("My work, ${me.name}", vm, showBack = false) {
-        Text("Before you can sell: your KYC is approved, location sharing is allowed, and you are clocked in.")
-
+        Text("Before you can sell, your KYC must be approved and you must clock in.")
         Section("1. KYC") {
             Text("Status: ${kycLabel(me.kycStatus)}")
             if (me.kycNote.isNotBlank()) Text("Reviewer note: ${me.kycNote}")
@@ -129,93 +103,31 @@ fun CashierHomeScreen(vm: AppViewModel) {
                 "PENDING" -> Text("Your manager is reviewing it.")
             }
         }
-
-        Section("2. Location sharing") {
-            Text(
-                "While you are clocked in, this app records your phone's location about every " +
-                    "${maxOf(1, me.policy.pingIntervalSeconds / 60)} minutes and shows a notification so you always know. " +
-                    "It stops when you clock out. You can turn it off, but then you cannot clock in."
-            )
-            Text("Status: ${if (me.consent) "Allowed" else "Not allowed"}")
-            if (me.consent) {
-                BigButton("Turn location sharing off", secondary = true, enabled = !me.clockedIn) { vm.setConsent(false) }
-                if (me.clockedIn) Text("Clock out first if you want to turn it off.")
-            } else {
-                BigButton("I agree, allow location sharing") {
-                    if (hasLocationPermission(ctx)) vm.setConsent(true) else {
-                        pending = "consent"; permissionLauncher.launch(permissionsToAsk())
-                    }
-                }
-            }
-        }
-
-        Section("3. Clock in") {
-            if (me.policy.workplaceConfigured) Text("Clock-in is allowed only within the approved workplace. Enable precise location.")
+        Section("2. Clock in") {
             if (me.clockedIn) {
                 Text("You clocked in at ${prettyTime(me.clockInAt)}.")
                 BigButton("Go to POS") { vm.showPos() }
                 BigButton("Clock out", secondary = true, enabled = !vm.busy) { vm.clockOut() }
             } else {
-                val ready = me.kycStatus == "APPROVED" && me.consent
-                if (!ready) Text("Finish steps 1 and 2 first.")
-                BigButton("Clock in", enabled = ready && !vm.busy) {
-                    if (hasLocationPermission(ctx)) vm.clockIn() else {
-                        pending = "clockin"; permissionLauncher.launch(permissionsToAsk())
-                    }
-                }
+                val ready = !me.policy.requireKyc || me.kycStatus == "APPROVED"
+                if (!ready) Text("Wait for KYC approval first.")
+                BigButton("Clock in", enabled = ready && !vm.busy) { vm.clockIn() }
             }
         }
-
         AppLockToggle(vm)
         BigButton("Sign out", secondary = true) { vm.logout() }
     }
 }
 
-/** Clock in and out for managers. Their shift and location are visible to the CEO. */
 @Composable
 fun MyShiftSection(vm: AppViewModel) {
     val me = vm.me ?: return
-    val ctx = LocalContext.current
-    var pending by rememberSaveable { mutableStateOf("") }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-        if (hasLocationPermission(ctx)) {
-            when (pending) {
-                "consent" -> vm.setConsent(true)
-                "clockin" -> vm.clockIn()
-            }
-        } else {
-            vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow Location.")
-        }
-        pending = ""
-    }
     Section("My shift") {
-        Text(
-            "Your clock in and clock out times, and your phone's location while you are clocked in, are visible to the CEO. " +
-                "The location is recorded about every ${maxOf(1, me.policy.pingIntervalSeconds / 60)} minutes and a notification shows while it runs.",
-        )
-        Text("Location sharing: ${if (me.consent) "Allowed" else "Not allowed"}")
-        if (me.policy.workplaceConfigured) Text("Clock-in is allowed only within the approved workplace. Enable precise location.")
-        if (!me.consent) {
-            BigButton("I agree, allow location sharing") {
-                if (hasLocationPermission(ctx)) vm.setConsent(true) else {
-                    pending = "consent"; permissionLauncher.launch(permissionsToAsk())
-                }
-            }
-        }
+        Text("Your clock-in and clock-out times are visible to the General Manager.")
         if (me.clockedIn) {
             Text("You clocked in at ${prettyTime(me.clockInAt)}.")
             BigButton("Clock out", enabled = !vm.busy) { vm.clockOut() }
-        } else {
-            if (!me.consent) Text("Allow location sharing first, then you can clock in.")
-            BigButton("Clock in", enabled = me.consent && !vm.busy) {
-                if (hasLocationPermission(ctx)) vm.clockIn() else {
-                    pending = "clockin"; permissionLauncher.launch(permissionsToAsk())
-                }
-            }
-        }
-        if (me.consent && !me.clockedIn) {
-            BigButton("Turn location sharing off", secondary = true) { vm.setConsent(false) }
-        }
+        } else BigButton("Clock in", enabled = !vm.busy) { vm.clockIn() }
     }
 }
 

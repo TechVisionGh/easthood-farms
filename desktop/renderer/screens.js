@@ -88,9 +88,9 @@ function AppLockToggle() {
 
 function CashierHome() {
   const { me } = vm;
-  const ready = me.kyc.status === "APPROVED" && me.location_consent;
+  const ready = (!me.policy.require_kyc || me.kyc.status === "APPROVED");
   return html`<${Page} title=${`My work, ${me.user.name}`} showBack=${false}>
-    <p>Before you can sell: your KYC is approved, location sharing is allowed, and you are clocked in.</p>
+    <p>Before you can sell, your KYC must be approved and you must clock in.</p>
     <${Grid}>
       <${Section} title="1. KYC">
         <p>Status: ${kycLabel(me.kyc.status)}</p>
@@ -99,40 +99,26 @@ function CashierHome() {
         ${me.kyc.status === "REJECTED" && html`<${Btn} onClick=${() => V.go("Kyc")}>Fix and resubmit KYC<//>`}
         ${me.kyc.status === "PENDING" && html`<p>Your manager is reviewing it.</p>`}
       <//>
-      <${Section} title="2. Location sharing">
-        <p>While you are clocked in, this app records this computer's location about every ${everyMinutes()} minutes, and says so in the side menu so you always know. It stops when you clock out. You can turn it off, but then you cannot clock in.</p>
-        <p>Status: ${me.location_consent ? "Allowed" : "Not allowed"}</p>
-        ${me.location_consent
-          ? html`<${Btn} secondary enabled=${!me.clocked_in && free()} onClick=${() => V.setConsent(false)}>Turn location sharing off<//>
-              ${me.clocked_in && html`<p>Clock out first if you want to turn it off.</p>`}`
-          : html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
-        <${LocationHelp} />
-      <//>
-      <${Section} title="3. Clock in">${me.policy.workplace_configured && html`<p>Clock-in is allowed only within the approved workplace. Enable precise location.</p>`}
+      <${Section} title="2. Clock in">
         ${me.clocked_in
           ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p>
               <${Btn} onClick=${V.showPos}>Go to POS<//><${Btn} secondary enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
-          : html`${!ready && html`<p>Finish steps 1 and 2 first.</p>`}
+          : html`${!ready && html`<p>Wait for KYC approval first.</p>`}
               <${Btn} enabled=${ready && free()} onClick=${V.clockIn}>Clock in<//>`}
       <//>
       <${AppLockToggle} />
     <//><//>`;
 }
 
-/** Clock in and out for managers. Their shift and location are visible to the CEO. */
+/** Clock in and out for managers. */
 function MyShift() {
   const { me } = vm;
   return html`<${Section} title="My shift">
-    <p>Your clock in and clock out times, and this computer's location while you are clocked in, are visible to the CEO. The location is recorded about every ${everyMinutes()} minutes, and the side menu says so while it runs.</p>
-    <p>Location sharing: ${me.location_consent ? "Allowed" : "Not allowed"}</p>
-    ${me.policy.workplace_configured && html`<p>Clock-in is allowed only within the approved workplace. Enable precise location.</p>`}
-    ${!me.location_consent && html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
+    <p>Your clock-in and clock-out times are visible to the General Manager.</p>
     ${me.clocked_in
       ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p><${Btn} enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
-      : html`${!me.location_consent && html`<p>Allow location sharing first, then you can clock in.</p>`}
-          <${Btn} enabled=${me.location_consent && free()} onClick=${V.clockIn}>Clock in<//>`}
-    ${me.location_consent && !me.clocked_in && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setConsent(false)}>Turn location sharing off<//>`}
-    <${LocationHelp} /><//>`;
+      : html`<${Btn} enabled=${free()} onClick=${V.clockIn}>Clock in<//>`}
+  <//>`;
 }
 
 // ------------------------------------------------------------------ KYC form
@@ -404,7 +390,7 @@ function StaffList() {
     <div class="dashboard-quick"><${Btn} onClick=${() => V.go("RecordFlocks")}>Record today's flock data<//>
       <${Btn} secondary onClick=${() => V.jump("Stock")}>Review stock alerts<//>
       <${Btn} secondary onClick=${() => V.jump("Reports")}>Open farm reports<//></div>
-    ${vm.isCeo ? html`<${WorkplaceSettings} />` : html`<${Grid}><${MyShift} /><//>`}
+    ${!vm.isCeo && html`<${Grid}><${MyShift} /><//>`}
     ${waiting > 0 && html`<p><strong>${waiting} KYC submission${waiting > 1 ? "s" : ""} waiting for your review.</strong></p>`}
     <h2>${vm.isCeo ? "Managers and cashiers" : "Your cashiers"}</h2>
     ${overview?.staffUnavailable && html`<p class="error">Staff records could not be loaded. Refresh to try again.</p>`}
@@ -413,9 +399,8 @@ function StaffList() {
       const manager = r.role === "MANAGER";
       return html`<${Row} key=${r.id} title=${manager ? `Manager ${r.name}` : r.name} onClick=${() => V.go("StaffDetail", { id: r.id })}>
         <span>${r.on_shift ? `On shift since ${prettyTime(r.clock_in_at)}` : "Off shift"}. </span>
-        <span>Location: ${r.state}${r.location_consent ? "" : " (not consented)"}. </span>
         ${!manager && html`<span>KYC: ${kycLabel(r.kyc_status)}. </span>`}
-        <span>Last event: ${prettyTime(r.last_event_at)}.</span><//>`;
+        <//>`;
     })}</ul>
     <${Actions}><${Btn} secondary onClick=${V.loadHome}>Refresh<//><//>
     <${Grid}><${AppLockToggle} /><//><//>`;
@@ -427,14 +412,13 @@ function StaffDetail({ id }) {
   const [photo, setPhoto] = useState(null);
   const d = vm.staffDetail?.id === id ? vm.staffDetail : null;
   if (!d) return html`<${Page} title="Staff member"><p>Loading...</p><//>`;
-  const { kyc, last_position: pos } = d;
+  const { kyc } = d;
   const view = async (which, title) => { const url = await V.loadKycImage(id, which); if (url) setPhoto({ title, url }); };
   return html`<${Page} title=${d.name}>
     <${Grid}>
       <${Section} title="Right now"><p><strong>${d.state}</strong></p>
         ${d.role !== "MANAGER" && html`<p>KYC: ${kycLabel(d.kyc_status)}</p>`}
-        ${pos ? html`<p>Last known position: ${pos.latitude}, ${pos.longitude} at ${prettyTime(pos.at)}${pos.accuracy_m != null ? `, accuracy about ${Math.round(pos.accuracy_m)} m` : ""}</p>
-          <${Btn} secondary onClick=${() => V.openMap(pos.latitude, pos.longitude)}>Open in Maps<//>` : html`<p>No position received yet.</p>`}<//>
+      <//>
       ${kyc && html`<${Section} title="KYC">
         <p>Status: ${kycLabel(kyc.status)}</p><p>Legal name: ${kyc.legal_name}</p><p>Date of birth: ${kyc.date_of_birth ?? "-"}</p>
         <p>Address: ${kyc.address}</p><p>Emergency contact: ${kyc.emergency_contact}</p>
@@ -447,10 +431,7 @@ function StaffDetail({ id }) {
           <${Btn} enabled=${free()} onClick=${() => V.decideKyc(id, true, note)}>Approve<//>
           <${Btn} danger enabled=${free() && note.trim()} onClick=${() => V.decideKyc(id, false, note)}>Reject<//>`}<//>`}
       <${Section} title="Shifts">${d.shifts.length === 0 && html`<p>No shifts yet.</p>`}
-        <ul class="plain">${d.shifts.map((s, n) => html`<li key=${n}>${prettyTime(s.clock_in_at)} to ${s.clock_out_at ? prettyTime(s.clock_out_at) : "still on shift"} (${minutesLabel(s.minutes)})${s.clock_in_latitude != null && s.clock_in_longitude != null && html`<p>Clock-in location: ${s.clock_in_latitude}, ${s.clock_in_longitude}${s.clock_in_accuracy_m != null ? `, accuracy about ${Math.round(s.clock_in_accuracy_m)} m` : ""}</p><${Btn} secondary onClick=${() => V.openMap(s.clock_in_latitude, s.clock_in_longitude)}>Open clock-in location in Google Maps<//>`}</li>`)}</ul><//>
-      <${Section} title="Location events (latest 100)">${d.events.length === 0 && html`<p>No location events yet.</p>`}
-        <ul class="plain scroll">${d.events.map((e, n) => html`<li key=${n}>${prettyTime(e.at)}: ${eventLabel(e.kind)}${e.latitude != null ? ` ${e.latitude}, ${e.longitude}` : ""}</li>`)}</ul>
-        <p class="hint">Gaps mean the device was not sending: the app closed, no signal, battery saver, or location off. A gap alone does not prove the person was away.</p><//>
+        <ul class="plain">${d.shifts.map((s, n) => html`<li key=${n}>${prettyTime(s.clock_in_at)} to ${s.clock_out_at ? prettyTime(s.clock_out_at) : "still on shift"} (${minutesLabel(s.minutes)})</li>`)}</ul><//>
     <//>
     ${photo && html`<${Dialog} title=${photo.title} onClose=${() => { URL.revokeObjectURL(photo.url); setPhoto(null); }}>${(close) => html`
       <img class="photo" src=${photo.url} alt=${`${photo.title} of ${d.name}`} /><${Actions}><${Btn} onClick=${close}>Close<//><//>`}<//>`}<//>`;
@@ -1255,18 +1236,3 @@ export const SCREENS = {
   Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockInsights, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };
 
-function WorkplaceSettings() {
-  const site = vm.me?.policy?.workplace;
-  const [v, bind, , change] = useForm({ name: site?.name ?? "", latitude: String(site?.latitude ?? ""), longitude: String(site?.longitude ?? ""), radius: String(site?.radius_m ?? 100) });
-  return html`<${Section} title="Workplace clock-in">
-    <p>${site ? "Clock-in is allowed only within " + site.radius_m + " metres of " + site.name + "." : "Not set yet, so nobody can clock in. Stand at the centre of the farm and use your current location."}</p>
-    <p>Staff can clock in only when their phone or computer shows they are inside this area. Simulated locations are refused.</p>
-    <${Field} label="Workplace name" ...${bind("name")}/>
-    <${Btn} secondary enabled=${free()} onClick=${() => V.pickWorkplace(change)}>Use my current location<//>
-    <${Field} label="Workplace latitude" ...${bind("latitude")}/>
-    <${Field} label="Workplace longitude" ...${bind("longitude")}/>
-    ${v.latitude.trim() && v.longitude.trim() && html`<${Btn} secondary onClick=${() => V.openMap(v.latitude.trim(), v.longitude.trim())}>Check the workplace on Google Maps<//>`}
-    <${Field} label="Allowed distance from the centre, in metres (25 to 2000)" ...${bind("radius")}/>
-    <${Btn} enabled=${free() && v.name.trim() && v.latitude.trim() && v.longitude.trim() && v.radius.trim()} onClick=${() => V.saveWorkplace(v)}>Save workplace and enforce clock-in<//>
-  <//>`;
-}

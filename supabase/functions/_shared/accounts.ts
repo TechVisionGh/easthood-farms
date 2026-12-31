@@ -1,6 +1,5 @@
 // KYC, location consent, clock in/out and location pings.
 import { audit, type Ctx } from "./audit.ts";
-import { getWorkplace, verifyClockIn } from "./workplace.ts";
 import { cfg } from "./config.ts";
 import { decryptText, encryptText } from "./crypto.ts";
 import type { Row, Sql } from "./db.ts";
@@ -215,28 +214,10 @@ export async function clockIn(
       throw new RuleError("Your KYC must be approved before you can start work.");
     }
   }
-  const lat = coord(latitude, -90, 90);
-  const lng = coord(longitude, -180, 180);
-  const site = await getWorkplace(sql);
-  if (c.requireLocationForShift || site) {
-    if (!(await hasConsent(sql, employee.id))) throw new RuleError("Allow location sharing before clocking in.");
-    if (lat === null || lng === null) {
-      throw new RuleError("Your device location is needed to clock in. Allow it on this device and try again.");
-    }
-  }
-  const verification = verifyClockIn(site, lat, lng, evidence);
   try {
     await sql.begin(async (tx) => {
-      const [session] = await tx`
-        insert into farm.work_sessions (employee_id, clock_in_latitude, clock_in_longitude)
-        values (${employee.id}, ${lat}, ${lng}) returning id`;
-      if (lat !== null && lng !== null) {
-        await tx`insert into farm.location_pings (employee_id, work_session_id, kind, latitude, longitude, accuracy_m, recorded_at, ip_address)
-                 values (${employee.id}, ${session.id}, 'POSITION', ${lat}, ${lng}, ${verification.accuracy}, now(), ${ctx.ip})`;
-      }
-      await audit(tx as unknown as Sql, employee.id, "work.clock_in", {
-        targetType: "WorkSession", targetId: session.id, detail: { workplace: site?.name ?? null, distance_m: verification.distance, accuracy_m: verification.accuracy }, ctx,
-      });
+      const [session] = await tx`insert into farm.work_sessions (employee_id) values (${employee.id}) returning id`;
+      await audit(tx as unknown as Sql, employee.id, "work.clock_in", { targetType: "WorkSession", targetId: session.id, ctx });
     });
   } catch (e) {
     if (isUniqueViolation(e)) throw new RuleError("You are already clocked in.");
@@ -251,8 +232,6 @@ export async function clockOut(
   longitude: unknown,
   ctx: Ctx,
 ): Promise<void> {
-  const lat = coord(latitude, -90, 90);
-  const lng = coord(longitude, -180, 180);
   await sql.begin(async (tx) => {
     const [session] = await tx`select * from farm.work_sessions
                                where employee_id = ${employee.id} and clock_out_at is null for update`;
@@ -265,8 +244,8 @@ export async function clockOut(
         where s.work_session_id = ${session.id} and p.status = 'PENDING'
       limit 1`;
     if (open) throw new RuleError("Finish or cancel your open sales before clocking out.");
-    await tx`update farm.work_sessions set clock_out_at = now(), clock_out_latitude = ${lat},
-             clock_out_longitude = ${lng} where id = ${session.id}`;
+    await tx`update farm.work_sessions set clock_out_at = now(), clock_out_latitude = null,
+             clock_out_longitude = null where id = ${session.id}`;
     await audit(tx as unknown as Sql, employee.id, "work.clock_out", {
       targetType: "WorkSession", targetId: session.id, ctx,
     });
@@ -345,22 +324,11 @@ export async function recordPings(
 // ---------------------------------------------------------------- manager view helpers
 
 export async function staffStatus(sql: Sql, employee: Row) {
-  const [session, [last], [lastPosition], consent, [kyc]] = await Promise.all([
+  const [session, [kyc]] = await Promise.all([
     openSession(sql, employee.id),
-    sql`select * from farm.location_pings where employee_id = ${employee.id} order by received_at desc limit 1`,
-    sql`select * from farm.location_pings where employee_id = ${employee.id} and kind = 'POSITION'
-        order by received_at desc limit 1`,
-    hasConsent(sql, employee.id),
     sql`select status from farm.kyc_profiles where employee_id = ${employee.id}`,
   ]);
-  const staleMs = cfg().locationStaleAfterSeconds * 1000;
-  let state: string;
-  if (!session) state = "Off shift";
-  else if (!last || Date.now() - new Date(last.received_at).getTime() > staleMs) state = "No recent location";
-  else if (last.kind === "PERMISSION_DENIED") state = "Location blocked on device";
-  else state = "Location active";
-  return {
-    session, last, lastPosition, state, consent,
-    kycStatus: (kyc?.status ?? "NOT_SUBMITTED") as string,
-  };
+  return { session, last: undefined as Row | undefined, lastPosition: undefined as Row | undefined,
+    state: session ? "On shift" : "Off shift", consent: false,
+    kycStatus: (kyc?.status ?? "NOT_SUBMITTED") as string };
 }
