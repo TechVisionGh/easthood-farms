@@ -254,24 +254,24 @@ fun KycScreen(vm: AppViewModel) {
     fun PhotoPicker(which: String, title: String, uri: Uri?) {
         Section(title) {
             Text(if (uri != null) "Photo added." else "No photo yet.")
-            BigButton("Take photo", secondary = true) {
+            BigButton("Take photo: $title", secondary = true) {
                 target = which
                 val u = newPhotoUri(ctx); cameraUri = u; takePhoto.launch(u)
             }
-            BigButton("Choose from gallery", secondary = true) { target = which; pickPhoto.launch("image/*") }
+            BigButton("Choose from gallery: $title", secondary = true) { target = which; pickPhoto.launch("image/*") }
         }
     }
 
     ScreenScaffold("KYC details", vm) {
         Text("Your manager reviews this. The ID number is stored encrypted, and the photos can be seen only by your supervisors.")
         Field("Full legal name", legalName, { legalName = it })
-        Field("Date of birth (YYYY-MM-DD)", dob, { dob = it }, KeyboardType.Number)
+        Field("Date of birth (YYYY-MM-DD)", dob, { dob = it }, KeyboardType.Ascii)
         Field("Residential address", address, { address = it })
         Field("Emergency contact name", emName, { emName = it })
         Field("Emergency contact phone", emPhone, { emPhone = it }, KeyboardType.Phone)
         Section("ID type") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Ghana Card", "Voter ID", "Passport").forEach { t ->
+                listOf("Ghana Card", "Voter ID", "Passport", "Driver's licence").forEach { t ->
                     FilterChip(selected = idType == t, onClick = { idType = t }, label = { Text(t) })
                 }
             }
@@ -282,8 +282,11 @@ fun KycScreen(vm: AppViewModel) {
 
         val complete = listOf(legalName, dob, address, emName, emPhone, idNumber).all { it.isNotBlank() } &&
             idUri != null && selfieUri != null
+        val validDob = runCatching { java.time.LocalDate.parse(dob.trim()) }.getOrNull()
+        val validDate = validDob != null && !validDob.isAfter(java.time.LocalDate.now().minusYears(18))
         if (!complete) Text("Fill in every field and add both photos to continue.")
-        BigButton("Submit for review", enabled = complete && !vm.busy) {
+        if (dob.isNotBlank() && !validDate) Text("Enter a valid date of birth in YYYY-MM-DD format for an adult.")
+        BigButton("Submit for review", enabled = complete && validDate && !vm.busy) {
             vm.submitKyc(
                 mapOf(
                     "legal_name" to legalName.trim(), "date_of_birth" to dob.trim(),
