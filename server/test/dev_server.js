@@ -28,12 +28,14 @@ http.createServer(async (req, res) => {
     if (u.pathname === "/test/emails") return reply(res, emails.map(m => JSON.stringify({ textContent: m.text })));
     if (u.pathname === "/test/credit") {
       const r = await signedWebhook(credited(u.searchParams.get("code"), { amount: Number(u.searchParams.get("amount")) }));
-      return reply(res, await r.json(), r.status);
+      res.writeHead(r.status, { "Content-Type": r.headers.get("Content-Type") || "text/plain" });
+      return res.end(await r.text());
     }
     if (u.pathname === "/test/unmatched") {
       const e = credited("");
       const r = await signedWebhook({ ...e, event: "payment.received", data: { ...e.data, reference: null } });
-      return reply(res, await r.json(), r.status);
+      res.writeHead(r.status, { "Content-Type": r.headers.get("Content-Type") || "text/plain" });
+      return res.end(await r.text());
     }
     if (u.pathname === "/test/old-stock-requests") {
       const count = Math.min(Number(u.searchParams.get("count") ?? 1), 5);
