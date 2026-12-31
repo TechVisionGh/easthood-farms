@@ -291,6 +291,21 @@ function start() {
       return api.call("POST", "shift/clock-in", { json: { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, recorded_at_ms: p.recorded_at_ms } });
     });
 
+    // The CEO, standing at the farm, takes this computer's position as the workplace centre.
+    handle("pick-workplace", async () => {
+      const p = await locate();
+      if (p.error) {
+        throw new ApiError(0, p.error === "DENIED"
+          ? "Windows is not sharing this computer's location. Open Windows Settings, Privacy and security, Location, turn on Location services and Let desktop apps access your location, then try again."
+          : "Your location could not be read. Turn on location and Wi-Fi on this computer, then try again.");
+      }
+      if (!Number.isFinite(p.recorded_at_ms) || Date.now() - p.recorded_at_ms > 60_000 || !Number.isFinite(p.accuracy) || p.accuracy <= 0)
+        throw new ApiError(0, "Windows could not provide a fresh, accurate location. Enable location and Wi-Fi, move near a window, and try again.");
+      if (p.accuracy > 20)
+        throw new ApiError(0, `This computer's location is only accurate to about ${Math.round(p.accuracy)} metres, which is too rough for the workplace. Use the Android app at the centre of the farm, or try again near a window.`);
+      return { latitude: Number(p.latitude).toFixed(6), longitude: Number(p.longitude).toFixed(6), accuracy: Math.round(p.accuracy) };
+    });
+
     handle("clock-out", async () => {
       await tracker.flush(); // the last stretch of the shift is not lost
       const p = await locate();

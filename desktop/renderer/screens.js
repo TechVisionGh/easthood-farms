@@ -1257,14 +1257,16 @@ export const SCREENS = {
 
 function WorkplaceSettings() {
   const site = vm.me?.policy?.workplace;
-  const [v, bind] = useForm({ name: site?.name ?? "", latitude: String(site?.latitude ?? ""), longitude: String(site?.longitude ?? ""), radius: String(site?.radius_m ?? 150) });
+  const [v, bind, , change] = useForm({ name: site?.name ?? "", latitude: String(site?.latitude ?? ""), longitude: String(site?.longitude ?? ""), radius: String(site?.radius_m ?? 100) });
   return html`<${Section} title="Workplace clock-in">
-    <p>${site ? "Verification active at " + site.name + ", radius " + site.radius_m + " metres." : "Not configured. Set the farm centre and permitted radius to enforce on-site clock-in."}</p>
-    <p>Use the coordinates of the farm from Google Maps. Save only after confirming this is the workplace.</p>
+    <p>${site ? "Clock-in is allowed only within " + site.radius_m + " metres of " + site.name + "." : "Not set yet, so nobody can clock in. Stand at the centre of the farm and use your current location."}</p>
+    <p>Staff can clock in only when their phone or computer shows they are inside this area. Simulated locations are refused.</p>
     <${Field} label="Workplace name" ...${bind("name")}/>
+    <${Btn} secondary enabled=${free()} onClick=${() => V.pickWorkplace(change)}>Use my current location<//>
     <${Field} label="Workplace latitude" ...${bind("latitude")}/>
     <${Field} label="Workplace longitude" ...${bind("longitude")}/>
-    <${Field} label="Allowed radius in metres" ...${bind("radius")}/>
+    ${v.latitude.trim() && v.longitude.trim() && html`<${Btn} secondary onClick=${() => V.openMap(v.latitude.trim(), v.longitude.trim())}>Check the workplace on Google Maps<//>`}
+    <${Field} label="Allowed distance from the centre, in metres (25 to 2000)" ...${bind("radius")}/>
     <${Btn} enabled=${free() && v.name.trim() && v.latitude.trim() && v.longitude.trim() && v.radius.trim()} onClick=${() => V.saveWorkplace(v)}>Save workplace and enforce clock-in<//>
   <//>`;
 }

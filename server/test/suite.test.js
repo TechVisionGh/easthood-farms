@@ -91,18 +91,24 @@ test("a manager cannot review a cashier who is not theirs", async () => {
 test("clock in needs KYC approved, consent and a location; clock out is blocked while a sale is open", async () => {
   const manager = await makePerson("MANAGER");
   const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  const here = () => ({ latitude: 5.6, longitude: -0.2, accuracy: 10, recorded_at_ms: Date.now() });
   // No KYC yet.
-  let r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  let r = await api("POST", "shift/clock-in", { token: cashier.token, json: here() });
   assert.equal(r.status, 409);
   await db()`insert into farm.kyc_profiles (employee_id, status) values (${cashier.id}, 'APPROVED')`;
   // No consent yet.
-  r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: here() });
   assert.match(r.body.error, /location sharing/i);
   await api("POST", "location/consent", { token: cashier.token, json: { granted: true } });
   // No location.
   r = await api("POST", "shift/clock-in", { token: cashier.token, json: {} });
   assert.match(r.body.error, /location/i);
-  r = await api("POST", "shift/clock-in", { token: cashier.token, json: { latitude: 5.6, longitude: -0.2 } });
+  // Strict: no workplace saved means nobody clocks in.
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: here() });
+  assert.match(r.body.error, /CEO sets the workplace/);
+  const ceo = await makePerson("CEO");
+  assert.equal((await api("POST", "settings/workplace", { token: ceo.token, json: { name: "Farm", latitude: 5.6, longitude: -0.2, radius_m: 150 } })).status, 200);
+  r = await api("POST", "shift/clock-in", { token: cashier.token, json: here() });
   assert.equal(r.body.clocked_in, true);
   // Open a sale, then clock-out is refused.
   const product_id = await stockedProduct("10.00");

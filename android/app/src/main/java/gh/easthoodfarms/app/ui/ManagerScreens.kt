@@ -1,6 +1,10 @@
 package gh.easthoodfarms.app.ui
 
+import android.Manifest
 import android.content.Intent
+import gh.easthoodfarms.app.location.hasLocationPermission
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -226,17 +230,32 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
 @Composable
 private fun WorkplaceSettings(vm: AppViewModel) {
     val site = vm.me?.policy?.workplace
+    val ctx = LocalContext.current
     var name by rememberSaveable(site?.name) { mutableStateOf(site?.name ?: "") }
     var lat by rememberSaveable(site?.latitude) { mutableStateOf(site?.latitude ?: "") }
     var lng by rememberSaveable(site?.longitude) { mutableStateOf(site?.longitude ?: "") }
-    var radius by rememberSaveable(site?.radius) { mutableStateOf(site?.radius?.toString() ?: "150") }
+    var radius by rememberSaveable(site?.radius) { mutableStateOf(site?.radius?.toString() ?: "100") }
+    val pick = { vm.pickWorkplaceHere { a, b -> lat = a; lng = b } }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        if (hasLocationPermission(ctx)) pick()
+        else vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow precise Location.")
+    }
     Section("Workplace clock-in") {
-        Text(if (site == null) "Not configured. Set the farm centre and permitted radius to enforce on-site clock-in." else "Verification active at ${site.name}, radius ${site.radius} metres.")
-        Text("Use the coordinates of the farm from Google Maps. Save only after confirming this is the workplace.")
+        Text(if (site == null) "Not set yet, so nobody can clock in. Stand at the centre of the farm and use your current location." else "Clock-in is allowed only within ${site.radius} metres of ${site.name}.")
+        Text("Staff can clock in only when their phone or computer shows they are inside this area. Simulated locations are refused.")
         Field("Workplace name", name, { name = it })
+        BigButton("Use my current location", enabled = !vm.busy) {
+            if (hasLocationPermission(ctx)) pick()
+            else askPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
         Field("Workplace latitude", lat, { lat = it })
         Field("Workplace longitude", lng, { lng = it })
-        Field("Allowed radius in metres", radius, { radius = it })
+        if (lat.isNotBlank() && lng.isNotBlank()) {
+            BigButton("Check the workplace on Google Maps", enabled = true) {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${lat.trim()},${lng.trim()}")))
+            }
+        }
+        Field("Allowed distance from the centre, in metres (25 to 2000)", radius, { radius = it })
         BigButton("Save workplace and enforce clock-in", enabled = !vm.busy && name.isNotBlank() && lat.isNotBlank() && lng.isNotBlank() && radius.isNotBlank()) {
             vm.saveWorkplace(name, lat, lng, radius)
         }
