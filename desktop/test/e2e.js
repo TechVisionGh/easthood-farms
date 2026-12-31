@@ -161,7 +161,7 @@ async function main() {
     await click("Save changes to Birds, Broiler");
     await see("GHS 95.00 per bird");
     await shot("02-products");
-    await menu("Birds: flocks and daily counts");
+    await menu("Birds: flocks and daily records");
     await fill("Name, for example House 1", "House 1");
     await fill("Breed (optional)", "Isa Brown");
     await fill("Number of birds placed", "500");
@@ -211,7 +211,7 @@ async function main() {
     await notice("Follow-up resolved");
     await see("Inspection completed");
     await shot("13-flock-insights");
-    await menu("Birds: flocks and daily counts");
+    await menu("Birds: flocks and daily records");
     // Weight & growth.
     await click("Weight & growth");
     await fill("Average weight (grams)", "1200");
@@ -241,26 +241,23 @@ async function main() {
     await shot("03-manager-home");
     await click("Sign out");
     await notice("Clock out before signing out");
-    await menu("Stock: record and view");
+    // The production manager no longer records stock: only the daily record, and the eggs follow once approved.
+    await menu("Stock: view");
     await see("2 products need attention");
     await click("Refresh inventory alerts");
-    for (const [amount, lost] of [["6", ""], ["100", "2"], ["10", ""], ["7", ""]]) {
-      await click("Daily record: opening, collected, broken");
-      await fill("Eggs, Large collected or received", amount);
-      await fill("Eggs, Large broken or lost", lost);
-      await fill("Note, for example house or flock (optional)", "House 1");
-      if (lost) await see("Closing balance once approved: 98.00 crate");
-      await click("Send to the CEO for approval");
-      await notice("Daily record sent to the CEO");
-      if (amount === "6") {
-        await fill("Reason for deleting pending record", "Training mistake");
-        await click("Withdraw pending record");
-        await notice("Pending record withdrawn");
-      }
-    }
-    await menu("Birds: daily count and deaths");
+    await see("Eggs come into stock from your daily record.");
+    // Stock requests sent before this change still show, and the manager can still withdraw one.
+    await fetch(`${HOST}/test/old-stock-requests?count=3`, { method: "POST" });
+    await menu("Expenditure");
+    await menu("Stock: view");
+    await see("Sent and waiting (3)");
+    const oldCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Stock received: 1.00 crate of Eggs, Large" }) });
+    await oldCard.getByLabel("Reason for deleting pending record").fill("Training mistake");
+    await oldCard.getByRole("button", { name: "Withdraw pending record" }).click();
+    await notice("Pending record withdrawn");
+    await menu("Birds: flocks and records sent");
     for (const deaths of ["1", "3", "4"]) {
-      await click("Daily bird record: send to the CEO");
+      await click("Daily record: send to the CEO");
       if (deaths === "4") await page.getByLabel("Date (year-month-day)").fill(yesterday);
       await page.getByRole("radio", { name: "House 1", exact: true }).check();
       await fill("House 1 deaths", deaths);
@@ -296,29 +293,39 @@ async function main() {
   await step("CEO: approve, correct, reject and void", async () => {
     await signIn("General Manager", "boss");
     await menu("Stock: approve and load");
-    await see("Waiting for your approval (4)");
+    await see("Waiting for your approval (0)");
     await shot("04-ceo-stock");
     const card = (t) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: t }) });
-    await card("Stock received: 100.00 crate of Eggs, Large").getByRole("button", { name: /^Approve/ }).click();
-    await see("Waiting for your approval (3)");
-    assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "BODY");
-    await card("Write off: 2.00").getByRole("button", { name: /^Approve/ }).click();
-    await see("Waiting for your approval (2)");
-    await card("Stock received: 10.00").getByLabel(/Quantity you counted/).fill("9");
-    await card("Stock received: 10.00").getByRole("button", { name: /^Approve/ }).click();
-    await see("Waiting for your approval (1)");
-    await card("Stock received: 7.00").getByLabel("Reason, if you reject").fill("Counted twice");
-    await card("Stock received: 7.00").getByRole("button", { name: /^Reject/ }).click();
-    await see("Reason: Counted twice.");
-    await see("Eggs, Large: 107.00 crate at GHS 45.50.");
-    await menu("Birds: flocks and daily counts");
+    // The CEO still loads stock by hand, and it counts at once.
+    await click("Daily record: load stock");
+    await fill("Eggs, Large collected or received", "100");
+    await fill("Eggs, Large broken or lost", "2");
+    await fill("Note, for example house or flock (optional)", "Bought in");
+    await see("Closing balance once approved: 98.00 crate");
+    await click("Save daily record");
+    await notice("Daily record saved");
+    await see("Eggs, Large: 98.00 crate at GHS 45.50.");
+    await menu("Birds: flocks and daily records");
     await card(`House 1, ${yesterday}`).getByLabel("Reason, if you reject").fill("Wrong day");
     await card(`House 1, ${yesterday}`).getByRole("button", { name: /^Reject/ }).click();
     await see("Waiting for your approval (1)");
+    await see("Approving adds the large, medium and small eggs to stock.");
     await page.getByLabel("Deaths you counted").fill("5");
     await page.getByLabel("Large eggs you confirm").fill("201");
     await click("Approve record for House 1");
+    await notice("Added to stock: 6.70 crate of Eggs, Large");
     await see("Total live birds: 495");
+    // 201 large eggs are 6.70 crates on top of the 98 the CEO loaded.
+    await menu("Stock: approve and load");
+    await see("Eggs, Large: 104.70 crate at GHS 45.50.");
+    // The two old manager requests still waiting: one approved, one rejected.
+    await see("Waiting for your approval (2)");
+    await card("Stock received: 2.00 crate of Eggs, Large").getByRole("button", { name: /^Approve/ }).click();
+    await notice("Approved");
+    await card("Stock received: 3.00 crate of Eggs, Large").getByLabel("Reason, if you reject").fill("Already in the daily record");
+    await card("Stock received: 3.00 crate of Eggs, Large").getByRole("button", { name: /^Reject/ }).click();
+    await see("Waiting for your approval (0)");
+    await see("Eggs, Large: 106.70 crate at GHS 45.50.");
     await menu("Expenditure");
     await click("Void this entry");
     await fill("Reason for voiding", "Entered twice");

@@ -13,8 +13,9 @@ function menu() {
   const ceo = vm.isCeo;
   return [
     ["StaffList", ceo ? "CEO home" : "Cashiers"],
-    ["Stock", ceo ? "Stock: approve and load" : "Stock: record and view"],
-    ["Flocks", ceo ? "Birds: flocks and daily counts" : "Birds: daily count and deaths"],
+    // The production manager has one daily record: eggs, deaths and birds. Once the CEO approves it, the eggs go into stock.
+    ...(ceo ? [["Stock", "Stock: approve and load"], ["Flocks", "Birds: flocks and daily records"]]
+      : [["RecordFlocks", "Daily record: eggs, deaths and birds"], ["Flocks", "Birds: flocks and records sent"], ["Stock", "Stock: view"]]),
     ["Expenses", "Expenditure"],
     ["CreditList", "Credit owed by customers"],
     ["Reports", "Download reports"],

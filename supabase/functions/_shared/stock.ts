@@ -170,6 +170,51 @@ export async function listRequests(q: Sql, user: { id: number; role: string }): 
   return rows.map(requestJson);
 }
 
+// ---------------------------------------------------------------- eggs from the daily record
+
+// The production manager records the day's eggs once, in the daily flock record. When the CEO approves it,
+// the large, medium and small eggs go into the stock of the matching egg products by themselves, so nobody
+// types the same eggs twice. Cracked eggs are not sellable and are left out.
+const EGGS_PER: Record<string, number> = { crate: 30, tray: 30, piece: 1, each: 1 };
+const UNIT_ORDER = ["crate", "tray", "piece", "each"];
+const SIZE_OF: Record<string, string> = { gl: "large", gm: "medium", gs: "small" };
+/** The egg product for one size: a name with "egg" and the size (never "extra large" for large), in a unit we can count in eggs. */
+export function eggProductFor(products: Row[], size: string): Row | null {
+  const fits = products.filter((p) => {
+    const n = String(p.name).toLowerCase();
+    if (!/\begg/.test(n) || !new RegExp(`\\b${size}\\b`).test(n)) return false;
+    if (size === "large" && /\bextra[\s-]*large\b|\bx-?large\b|\bxl\b/.test(n)) return false;
+    return EGGS_PER[String(p.unit).toLowerCase()] !== undefined;
+  });
+  fits.sort((a, b) => UNIT_ORDER.indexOf(String(a.unit).toLowerCase()) - UNIT_ORDER.indexOf(String(b.unit).toLowerCase()) || Number(a.id) - Number(b.id));
+  return fits[0] ?? null;
+}
+/** Inside the approval transaction. grades holds egg counts in hundredths. Returns what was added and what had no product. */
+export async function eggsIntoStock(t: Sql, r: Row, grades: { gl: number; gm: number; gs: number }, actorId: number, ctx: Ctx): Promise<{ added: Row[]; missing: string[] }> {
+  const products = await t`select id, name, unit from farm.products where is_active order by id`;
+  const added: Row[] = [], missing: string[] = [];
+  for (const key of ["gl", "gm", "gs"] as const) {
+    const eggs = grades[key] || 0;
+    if (eggs <= 0) continue;
+    const size = SIZE_OF[key];
+    const p = eggProductFor(products, size);
+    if (!p) { missing.push(size); continue; }
+    const qty = Math.round(eggs / EGGS_PER[String(p.unit).toLowerCase()]);
+    if (qty <= 0) continue;
+    await t`select id from farm.products where id = ${p.id} for update`;
+    const note = `${size[0].toUpperCase()}${size.slice(1)} eggs from the daily record of ${r.flock_name || "a flock"} (${Math.round(eggs / 100)} eggs)`;
+    const [req] = await t`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date, status, decided_by, decided_at, approved_quantity)
+      values (${p.id}, 'RECEIVE', ${fmt(qty)}, ${note}, ${r.submitted_by}, ${r.record_date}, 'APPROVED', ${actorId}, now(), ${fmt(qty)}) returning id`;
+    const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
+      values (${p.id}, ${fmt(qty)}, 'RECEIVED', ${req.id}, ${actorId}, ${note}, ${r.record_date}) returning id`;
+    await audit(t, actorId, "stock.from_eggs", {
+      targetType: "StockRequest", targetId: req.id, detail: { flock_request: r.id, size, eggs: fmt(eggs), quantity: fmt(qty), unit: p.unit, movement: String(m.id) }, ctx,
+    });
+    added.push({ product: p.name, quantity: fmt(qty), unit: p.unit });
+  }
+  return { added, missing };
+}
+
 /** Moves the quantity on hand. The product row is locked so two approvals cannot both spend the same stock. */
 export async function approveRequest(q: Sql, ceo: { id: number }, id: number, counted: unknown, ctx: Ctx): Promise<void> {
   await q.begin(async (tx) => {

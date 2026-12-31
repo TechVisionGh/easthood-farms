@@ -5,7 +5,7 @@
 import { audit } from "./audit.js";
 import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.js";
 import { fmt, parseCents } from "./money.js";
-import { entryDate } from "./stock.js";
+import { eggsIntoStock, entryDate } from "./stock.js";
 import { getFlockPrices } from "./settings.js";
 
 const MAX_BIRDS = 5_000_000;
@@ -408,11 +408,11 @@ export async function submitFlockRecord(q, user, b, ctx) {
 }
 
 export async function approveFlockRequest(q, ceo, id, b, ctx) {
-  await q.begin(async (t) => {
+  return await q.begin(async (t) => {
     const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
     if (!r) throw new NotFound();
     if (r.status !== "PENDING") throw new RuleError("That record has already been decided.");
-    const [flock] = await t`select id from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
+    const [flock] = await t`select id, name from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
     if (!flock) throw new NotFound();
     const pick = (k, what) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
     const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
@@ -445,6 +445,8 @@ export async function approveFlockRequest(q, ceo, id, b, ctx) {
       targetType: "FlockRequest", targetId: id,
       detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: r.eggs }, approved: { deaths, culled, sold, added, eggs: fmt(eggs), large: fmt(gl), medium: fmt(gm), small: fmt(gs), cracked: fmt(gc) } }, ctx,
     });
+    // The approved eggs go into stock in the same step, so the daily record is the only place eggs are typed.
+    return await eggsIntoStock(t, { ...r, flock_name: flock.name }, { gl, gm, gs }, ceo.id, ctx);
   });
 }
 
