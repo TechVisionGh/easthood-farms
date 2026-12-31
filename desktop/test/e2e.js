@@ -238,7 +238,7 @@ async function main() {
     await menu("Stock: record and view");
     await see("2 products need attention");
     await click("Refresh inventory alerts");
-    for (const [amount, lost] of [["100", "2"], ["10", ""], ["7", ""]]) {
+    for (const [amount, lost] of [["6", ""], ["100", "2"], ["10", ""], ["7", ""]]) {
       await click("Daily record: opening, collected, broken");
       await fill("Eggs, Large collected or received", amount);
       await fill("Eggs, Large broken or lost", lost);
@@ -246,9 +246,14 @@ async function main() {
       if (lost) await see("Closing balance once approved: 98.00 crate");
       await click("Send to the CEO for approval");
       await notice("Daily record sent to the CEO");
+      if (amount === "6") {
+        await fill("Reason for deleting pending record", "Training mistake");
+        await click("Withdraw pending record");
+        await notice("Pending record withdrawn");
+      }
     }
     await menu("Birds: daily count and deaths");
-    for (const deaths of ["3", "4"]) {
+    for (const deaths of ["1", "3", "4"]) {
       await click("Daily bird record: send to the CEO");
       if (deaths === "4") await page.getByLabel("Date (year-month-day)").fill(yesterday);
       await page.getByRole("radio", { name: "House 1", exact: true }).check();
@@ -262,6 +267,11 @@ async function main() {
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
       await click("Send to the CEO for approval");
       await notice("Flock record sent to the CEO");
+      if (deaths === "1") {
+        await fill("Reason for deleting pending record", "Training mistake");
+        await click("Withdraw pending record");
+        await notice("Pending record withdrawn");
+      }
     }
     await menu("Expenditure");
     await click("Record an expense");
