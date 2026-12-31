@@ -46,7 +46,7 @@ class Api {
     let fields;
     try { const e = JSON.parse(bytes.toString("utf8")); message = e.error ?? ""; fields = e.fields; } catch { /* not JSON */ }
     message ||= `Something went wrong (code ${res.status}).`;
-    if (fields) message += " " + Object.values(fields).flat().filter((t) => t !== "This field is required.").join(" ");
+    if (fields && typeof fields === "object") message += " " + Object.entries(fields).map(([key, errors]) => `${key.replaceAll("_", " ")}: ${[].concat(errors).join(" ")}`).join(" ");
     // Ignore a late refusal that belongs to an earlier sign-in.
     if (res.status === 401 && auth && token === this.store.token) this.onUnauthorized(message);
     throw new ApiError(res.status, message.trim());
