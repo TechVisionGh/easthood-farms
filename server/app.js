@@ -36,6 +36,7 @@ import {
 } from "./lib/flocks.js";
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "./lib/insights.js";
 import { flockEnvironment, recordEnvironment } from "./lib/environment.js";
+import { getWorkplace, saveWorkplace } from "./lib/workplace.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
 
@@ -66,6 +67,7 @@ const apkUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1
 
 async function myState(sql, user) {
   const c = cfg();
+  const workplace = await getWorkplace(sql);
   const [kyc] = await sql`select status, review_note from farm.kyc_profiles where employee_id = ${user.id}`;
   const session = user.role === "CASHIER" || user.role === "MANAGER" ? await openSession(sql, user.id) : undefined;
   return {
@@ -76,7 +78,9 @@ async function myState(sql, user) {
     clock_in_at: iso(session?.clock_in_at),
     policy: {
       require_kyc: c.requireKycApprovedForPos,
-      require_location: c.requireLocationForShift,
+      require_location: c.requireLocationForShift || !!workplace,
+      workplace_configured: !!workplace,
+      workplace: isCeoLike(user.role) ? workplace : null,
       ping_interval_seconds: c.locationPingIntervalSeconds,
       max_batch: c.locationMaxBatch,
       receiving_number: await getReceivingNumber(sql),
@@ -371,9 +375,15 @@ export function createApp() {
     res.json(await myState(sql, req.user));
   });
 
+  route("post", "/settings/workplace", CEO_PLUS, async (req, res) => {
+    const sql = db();
+    await saveWorkplace(sql, req.user.id, req.body ?? {}, ctxOf(req));
+    res.json(await myState(sql, req.user));
+  });
+
   route("post", "/shift/clock-in", SHIFT_ROLES, async (req, res) => {
     const sql = db();
-    await clockIn(sql, req.user, req.body?.latitude, req.body?.longitude, ctxOf(req));
+    await clockIn(sql, req.user, req.body?.latitude, req.body?.longitude, ctxOf(req), req.body ?? {});
     res.json(await myState(sql, req.user));
   });
 
@@ -464,7 +474,8 @@ export function createApp() {
     const employee = await visibleMonitored(sql, req.user, Number(req.params.id));
     const [row, shifts, pings, kycRows] = await Promise.all([
       staffRow(sql, employee),
-      sql`select clock_in_at, clock_out_at,
+      sql`select clock_in_at, clock_out_at, clock_in_latitude, clock_in_longitude,
+            (select accuracy_m from farm.location_pings p where p.work_session_id = work_sessions.id and p.kind = 'POSITION' order by p.id limit 1) as clock_in_accuracy_m,
             timestampdiff(minute, clock_in_at, coalesce(clock_out_at, now())) as minutes
           from farm.work_sessions where employee_id = ${employee.id} order by clock_in_at desc limit 30`,
       sql`select * from farm.location_pings where employee_id = ${employee.id} order by received_at desc limit 100`,
@@ -473,7 +484,7 @@ export function createApp() {
     const kyc = kycRows[0];
     res.json({
       ...row,
-      shifts: shifts.map((s) => ({ clock_in_at: iso(s.clock_in_at), clock_out_at: iso(s.clock_out_at), minutes: Number(s.minutes) })),
+      shifts: shifts.map((s) => ({ clock_in_at: iso(s.clock_in_at), clock_out_at: iso(s.clock_out_at), clock_in_latitude: s.clock_in_latitude == null ? null : String(s.clock_in_latitude), clock_in_longitude: s.clock_in_longitude == null ? null : String(s.clock_in_longitude), clock_in_accuracy_m: s.clock_in_accuracy_m, minutes: Number(s.minutes) })),
       events: pings.map((p) => ({
         kind: p.kind, at: iso(p.received_at),
         latitude: p.latitude === null ? null : String(p.latitude),

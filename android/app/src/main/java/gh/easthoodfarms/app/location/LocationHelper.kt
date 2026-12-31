@@ -6,7 +6,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
+import android.os.SystemClock
+import androidx.core.location.LocationCompat
+import kotlinx.coroutines.withTimeoutOrNull
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.Task
@@ -34,4 +38,23 @@ suspend fun currentPosition(context: Context): Location? {
     } catch (e: SecurityException) {
         null
     }
+}
+
+/** Clock-in never falls back to a cached or mock location. */
+@SuppressLint("MissingPermission")
+suspend fun freshClockInPosition(context: Context): Location? {
+    if (!hasLocationPermission(context)) return null
+    val cts = CancellationTokenSource()
+    return try {
+        val request = CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+            .setMaxUpdateAgeMillis(0)
+            .setDurationMillis(25000)
+            .build()
+        val pos = withTimeoutOrNull(30000) {
+            LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request, cts.token).awaitOrNull()
+        } ?: return null
+        val age = SystemClock.elapsedRealtimeNanos() - pos.elapsedRealtimeNanos
+        if (age < 0 || age > 60_000_000_000L || !pos.hasAccuracy() || LocationCompat.isMock(pos)) null else pos
+    } catch (_: SecurityException) { null } finally { cts.cancel() }
 }

@@ -150,6 +150,7 @@ fun CashierHomeScreen(vm: AppViewModel) {
         }
 
         Section("3. Clock in") {
+            if (me.policy.workplaceConfigured) Text("Clock-in is allowed only within the approved workplace. Enable precise location.")
             if (me.clockedIn) {
                 Text("You clocked in at ${prettyTime(me.clockInAt)}.")
                 BigButton("Go to POS") { vm.showPos() }
@@ -193,6 +194,7 @@ fun MyShiftSection(vm: AppViewModel) {
                 "The location is recorded about every ${maxOf(1, me.policy.pingIntervalSeconds / 60)} minutes and a notification shows while it runs.",
         )
         Text("Location sharing: ${if (me.consent) "Allowed" else "Not allowed"}")
+        if (me.policy.workplaceConfigured) Text("Clock-in is allowed only within the approved workplace. Enable precise location.")
         if (!me.consent) {
             BigButton("I agree, allow location sharing") {
                 if (hasLocationPermission(ctx)) vm.setConsent(true) else {

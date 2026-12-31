@@ -57,7 +57,7 @@ function start() {
   let update = { info: null, status: null, working: false };
 
   const send = (type, data) => { if (win && !win.isDestroyed()) win.webContents.send("event", type, data); };
-  const locate = async () => (DEV && process.env.EF_FAKE_LOCATION ? JSON.parse(process.env.EF_FAKE_LOCATION) : windows.currentPosition());
+  const locate = async () => (DEV && process.env.EF_FAKE_LOCATION ? ({ ...JSON.parse(process.env.EF_FAKE_LOCATION), recorded_at_ms: Date.now() }) : windows.currentPosition());
 
   // ---------------------------------------------------------------- safety net
 
@@ -286,7 +286,9 @@ function start() {
           ? "Windows is not sharing this computer's location. Open Windows Settings, Privacy and security, Location, turn on Location services and Let desktop apps access your location, then try again."
           : "Your location could not be read. Turn on location and Wi-Fi on this computer, then try again.");
       }
-      return api.call("POST", "shift/clock-in", { json: { latitude: p.latitude, longitude: p.longitude } });
+      if (!Number.isFinite(p.recorded_at_ms) || Date.now() - p.recorded_at_ms > 60_000 || p.recorded_at_ms - Date.now() > 10_000 || !Number.isFinite(p.accuracy) || p.accuracy <= 0)
+        throw new ApiError(0, "Windows could not provide a fresh, accurate location. Enable location and Wi-Fi, move near a window, and try again.");
+      return api.call("POST", "shift/clock-in", { json: { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, recorded_at_ms: p.recorded_at_ms } });
     });
 
     handle("clock-out", async () => {
