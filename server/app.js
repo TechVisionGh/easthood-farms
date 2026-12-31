@@ -50,7 +50,15 @@ const CEO_PLUS = ["CEO", "DEVELOPER"];
 const CREDIT_PEOPLE = ["CASHIER", "MANAGER", "CEO", "DEVELOPER"];
 const ANY = [];
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 2 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 7, fieldSize: 4096, parts: 10 } });
+const kycUpload = upload.fields([{ name: "id_front", maxCount: 1 }, { name: "selfie", maxCount: 1 }]);
+function receiveKycPhotos(req, res, next) {
+  kycUpload(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each ID photo and selfie must be 5 MB or smaller. Select a smaller image and try again." });
+    return res.status(400).json({ error: "The KYC upload could not be read. Choose both photos again and resubmit." });
+  });
+}
 // APK uploads from the CI build are large, so they stream to a temp file rather than into memory.
 const apkUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1024, files: 1 } });
 
@@ -322,7 +330,7 @@ export function createApp() {
   route("get", "/me", ANY, async (req, res) => res.json(await myState(db(), req.user)));
 
   // ---------------------------------------------------------------- cashier: KYC, consent, shift
-  route("post", "/kyc", CASHIER, upload.fields([{ name: "id_front", maxCount: 1 }, { name: "selfie", maxCount: 1 }]), async (req, res) => {
+  route("post", "/kyc", CASHIER, receiveKycPhotos, async (req, res) => {
     const sql = db();
     const errors = {};
     const form = req.body ?? {};
@@ -485,7 +493,9 @@ export function createApp() {
   route("post", "/staff/:id/kyc/decision", MANAGERS, async (req, res) => {
     const sql = db();
     const employee = await visibleCashier(sql, req.user, Number(req.params.id));
-    const status = await reviewKyc(sql, req.user, employee.id, req.body?.decision === "approve", String(req.body?.note ?? ""), ctxOf(req));
+    const decision = req.body?.decision;
+    if (decision !== "approve" && decision !== "reject") throw new BadRequest("Choose approve or reject.");
+    const status = await reviewKyc(sql, req.user, employee.id, decision === "approve", String(req.body?.note ?? ""), ctxOf(req));
     res.json({ status });
   });
 
