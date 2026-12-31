@@ -948,8 +948,13 @@ function RecordFlocks() {
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
   const [v, setV] = useState({});
+  const [selectedFlock, selectFlock] = useState(0);
+  const dateRef = useRef(date);
+  const dayLoaded = Object.hasOwn(vm.flockDays, date);
+  const datedFlocks = vm.flockDays[date] ?? [];
+  const shownFlocks = datedFlocks.filter(f => !selectedFlock || f.id === selectedFlock);
   // The opening count comes from the records. Nobody types it.
-  useLoad(() => { if (isDate(date)) V.loadFlockDay(date); }, [date]);
+  useLoad(() => { if (isDate(dateRef.current)) V.loadFlockDay(dateRef.current); }, []);
   const of = (id, k) => v[`${id}.${k}`] ?? "";
   const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
@@ -958,15 +963,17 @@ function RecordFlocks() {
   const projectedClosing = (f) => f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"));
   const numericKeys = ["deaths", "culled", "sold", "added", ...eggKeys];
   const nonblank = (id, k) => of(id, k).trim() !== "";
-  const valid = vm.flockDay.every(f => numericKeys.every(k => !nonblank(f.id, k) || /^\d+$/.test(of(f.id, k).trim())));
-  const filled = vm.flockDay.filter(f => numericKeys.some(k => nonblank(f.id, k)));
+  const valid = shownFlocks.every(f => numericKeys.every(k => !nonblank(f.id, k) || /^\d+$/.test(of(f.id, k).trim())));
+  const filled = shownFlocks.filter(f => numericKeys.some(k => nonblank(f.id, k)));
   return html`<${Page} title="Daily bird record">
     <p>${vm.isCeo ? "Your entries take effect straight away. Record each flock's birds and eggs separately below."
       : "Enter what happened on each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade; the count only changes after the CEO approves."}</p>
-    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${setDate} /></div>
-    ${vm.flockDay.length === 0 && free() && html`<p>There are no flocks for this date. The CEO adds flocks under Birds.</p>`}
-    <${Grid}>${vm.flockDay.map((f) => html`<${Card} key=${f.id} title=${f.name}>
-      <p>Opening birds: ${f.opening}</p>
+    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${(d) => { dateRef.current = d; setDate(d); setV({}); setNote(""); selectFlock(0); if (isDate(d)) V.loadFlockDay(d); }} /></div>
+    ${!dayLoaded && free() && isDate(date) && html`<p>Flock records have not loaded for this date.</p><${Btn} secondary onClick=${() => V.loadFlockDay(date)}>Reload flocks<//>`}
+    ${dayLoaded && datedFlocks.length === 0 && free() && html`<p>No flocks are available for this date. Ask your General Manager to add flocks.</p>`}
+    ${datedFlocks.length > 0 && html`<${Radios} legend="Select flock or batch" options=${[[0, "All flocks"], ...datedFlocks.map(f => [f.id, f.name])]} value=${selectedFlock} onChange=${selectFlock} />`}
+    <${Grid}>${shownFlocks.map((f) => html`<${Card} key=${f.id} title=${f.name}>
+      <p>Opening birds: ${f.opening}. Available birds: ${f.closing}.</p>
       ${(f.deaths + f.culled + f.sold + f.added > 0 || amount(f.eggs) > 0) && html`<p>Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}; eggs ${beforeDot(f.eggs)} (L ${beforeDot(f.eggs_large)}, M ${beforeDot(f.eggs_medium)}, S ${beforeDot(f.eggs_small)}, cracked ${beforeDot(f.eggs_cracked)}).</p>`}
       ${f.production_rate && html`<p>Production rate that day: ${f.production_rate} percent (eggs per bird). Mortality: ${f.mortality} percent.</p>`}
       ${f.waiting && html`<p>A record for this flock is already waiting for the CEO on this date.</p>`}
@@ -983,6 +990,7 @@ function RecordFlocks() {
       ${eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Total eggs: ${eggsTyped(f.id)}; ${eggBreakdown(f.id).crates} full crates and ${eggBreakdown(f.id).loose} loose eggs.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
       <p>Closing birds once approved: ${f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"))}</p><//>`)}<//>
     <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
+    <p>${selectedFlock ? "Submit only the selected flock’s record." : "Submit all filled flock records. Blank flocks are skipped."}</p>
     <${Actions}><${Btn} enabled=${free() && valid && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
       flock_id: f.id, ...Object.fromEntries(["deaths", "cause", "culled", "sold", "added", ...eggKeys].map((k) => [k, of(f.id, k).trim()])),
     })))}>${vm.isCeo ? "Save bird record" : "Send to the CEO for approval"}<//><//><//>`;

@@ -4,7 +4,7 @@ import { two, amount, today, farmOverview } from "./format.js";
 const EMPTY = {
   me: null, overview: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
-  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
+  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockDays: {}, flockRequests: [], flockFeed: null,
   flockEnvironment: null, flockInsights: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
 };
 
@@ -446,7 +446,23 @@ const flocks = async () => {
   set({ flocks: f.flocks, flockRequests: r.requests });
 };
 export const loadFlocks = () => guarded(flocks);
-export const loadFlockDay = (date) => guarded(async () => set({ flockDay: (await get("flocks/daily", { date })).flocks }));
+const flockDayLoads = new Map();
+export const loadFlockDay = (date) => {
+  const request = Symbol(date);
+  flockDayLoads.set(date, request);
+  const session = vm.me?.user.id;
+  // Keep other dates keyed separately. A late response for today must never replace yesterday.
+  const cached = { ...vm.flockDays };
+  delete cached[date];
+  set({ flockDays: cached });
+  return guarded(async () => {
+    const { flocks } = await get("flocks/daily", { date });
+    if (flockDayLoads.get(date) === request && session === vm.me?.user.id) {
+      set({ flockDay: flocks, flockDays: { ...vm.flockDays, [date]: flocks } });
+      flockDayLoads.delete(date);
+    }
+  });
+};
 export const createFlock = (name, breed, birds, placed_date) => guarded(async () => {
   await post("flocks", { name: name.trim(), breed: breed.trim(), birds: birds.trim(), placed_date });
   await flocks();

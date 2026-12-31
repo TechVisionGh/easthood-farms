@@ -28,7 +28,7 @@ private const val MAX_SIDE = 1600
  */
 fun prepareJpeg(context: Context, uri: Uri, name: String): File? {
     val bitmap = decodeBitmap(context, uri) ?: return null
-    val out = File(context.cacheDir, "upload_$name.jpg")
+    val out = File.createTempFile("upload_${name}_", ".jpg", context.cacheDir)
     return try {
         FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         if (out.length() == 0L) { out.delete(); null } else out
@@ -70,7 +70,9 @@ private fun decodeBitmap(context: Context, uri: Uri): Bitmap? {
 private fun decodeWithBitmapFactory(resolver: ContentResolver, uri: Uri): Bitmap? {
     try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // A bounds-only decode intentionally returns null; test the stream and dimensions instead.
+        val boundsStream = resolver.openInputStream(uri) ?: return null
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400) sample *= 2

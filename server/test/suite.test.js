@@ -62,6 +62,21 @@ test("KYC is stored encrypted, reviewed by the manager, and the full ID is revea
   assert.match(photo.res.headers.get("content-type"), /image\/jpeg/);
 });
 
+test("KYC oversized photos and invalid review decisions return useful errors", async () => {
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  const form = kycForm();
+  form.set("id_front", new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "image/jpeg" }), "large.jpg");
+  const oversized = await api("POST", "kyc", { token: cashier.token, form });
+  assert.equal(oversized.status, 413);
+  assert.match(oversized.body.error, /5 MB/);
+  assert.equal((await api("POST", "kyc", { token: cashier.token, form: kycForm() })).status, 200);
+  const invalid = await api("POST", `staff/${cashier.id}/kyc/decision`, { token: manager.token, json: { decision: "unknown", note: "test" } });
+  assert.equal(invalid.status, 400);
+  const [row] = await db()`select status from farm.kyc_profiles where employee_id = ${cashier.id}`;
+  assert.equal(row.status, "PENDING");
+});
+
 test("a manager cannot review a cashier who is not theirs", async () => {
   const mineMgr = await makePerson("MANAGER");
   const otherMgr = await makePerson("MANAGER");
@@ -255,59 +270,71 @@ test("a provider outage during a claim leaves the payment pending, not paid", as
 
 // ---------------------------------------------------------------- stock
 
-test("a manager loads stock directly, with no CEO approval", async () => {
+test("manager stock is not sellable until a General Manager approves it", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
+  const { cashier } = await readyCashier(manager);
   const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
   const req = await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } });
   assert.equal(req.status, 201);
-  // The entry takes effect at once; nothing is left waiting for the CEO.
-  const products = (await api("GET", "products", { token: ceo.token })).body.products;
-  assert.equal(products.find((p) => p.id === prod).available, "50.00");
-  const pending = (await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter((r) => r.status === "PENDING");
-  assert.equal(pending.length, 0);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find(p => p.id === prod).available;
+  assert.equal(await available(), "0.00");
+  assert.equal((await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id: prod, quantity: "1" }] } })).status, 409);
+  const pending = (await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter(r => r.status === "PENDING");
+  assert.equal(pending.length, 1);
+  assert.equal((await api("POST", `stock/requests/${req.body.id}/approve`, { token: manager.token, json: {} })).status, 403);
+  assert.equal((await api("POST", `stock/requests/${req.body.id}/reject`, { token: manager.token, json: { note: "test" } })).status, 403);
+  assert.equal((await api("POST", `stock/requests/${req.body.id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  assert.equal(await available(), "50.00");
+  assert.equal((await api("POST", `stock/requests/${req.body.id}/approve`, { token: ceo.token, json: {} })).status, 409);
+  assert.equal(await available(), "50.00");
 });
 
-test("a manager can load stock but not set prices; a cashier can do neither", async () => {
+test("a manager can submit stock but not set prices; a cashier can do neither", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
   const cashier = await makePerson("CASHIER");
   const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
-  // A manager loads stock.
   assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } })).status, 201);
-  // But cannot create or price products.
   assert.equal((await api("POST", "products", { token: manager.token, json: { name: "X", unit: "bag", price: "1" } })).status, 403);
-  // A cashier cannot load stock at all.
   assert.equal((await api("POST", "stock/requests", { token: cashier.token, json: { product_id: prod, kind: "RECEIVE", quantity: "5" } })).status, 403);
 });
 
-test("stock entries from a manager and the CEO net together, applied at once", async () => {
+test("daily stock receipts and losses wait for approval independently", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
   const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
-  await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "50" } });
   await api("POST", "stock/requests", { token: ceo.token, json: { product_id: prod, kind: "RECEIVE", quantity: "30" } });
-  await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "20", note: "spoiled" } });
-  const products = (await api("GET", "products", { token: ceo.token })).body.products;
-  assert.equal(products.find((p) => p.id === prod).available, "60.00");
+  const submitted = await api("POST", "stock/production", { token: manager.token, json: { date: recentDate(), note: "Counted and damaged", lines: [{ product_id: prod, received: "50", written_off: "20" }] } });
+  assert.equal(submitted.status, 201);
+  assert.equal(submitted.body.count, 2);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find(p => p.id === prod).available;
+  assert.equal(await available(), "30.00");
+  const requests = (await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter(r => r.status === "PENDING");
+  for (const kind of ["RECEIVE", "WRITE_OFF"]) {
+    const id = requests.find(r => r.kind === kind).id;
+    assert.equal((await api("POST", `stock/requests/${id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  }
+  assert.equal(await available(), "60.00");
 });
 
-test("a write-off needs a reason, cannot exceed stock, and reduces it; applied at once", async () => {
+test("write-offs cannot exceed stock, and rejected requests do not change stock", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
   const prod = (await api("POST", "products", { token: ceo.token, json: { name: "Maize", unit: "bag", price: "120" } })).body.id;
-  assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "RECEIVE", quantity: "20" } })).status, 201);
-  // No reason: refused.
+  assert.equal((await api("POST", "stock/requests", { token: ceo.token, json: { product_id: prod, kind: "RECEIVE", quantity: "20" } })).status, 201);
   assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "5" } })).status, 400);
-  // More than on hand: refused, and nothing changes (no stray request left behind).
-  assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "100", note: "spoiled" } })).status, 409);
-  let products = (await api("GET", "products", { token: ceo.token })).body.products;
-  assert.equal(products.find((p) => p.id === prod).available, "20.00");
-  assert.equal((await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter((r) => r.status === "PENDING").length, 0);
-  // A valid write-off applies immediately.
-  assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "5", note: "spoiled" } })).status, 201);
-  products = (await api("GET", "products", { token: ceo.token })).body.products;
-  assert.equal(products.find((p) => p.id === prod).available, "15.00");
+  const excessive = await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "100", note: "spoiled" } });
+  assert.equal(excessive.status, 201);
+  assert.equal((await api("POST", `stock/requests/${excessive.body.id}/approve`, { token: ceo.token, json: {} })).status, 409);
+  assert.equal((await api("POST", `stock/requests/${excessive.body.id}/reject`, { token: ceo.token, json: { note: "Recount stock" } })).status, 200);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find(p => p.id === prod).available;
+  assert.equal(await available(), "20.00");
+  const valid = await api("POST", "stock/requests", { token: manager.token, json: { product_id: prod, kind: "WRITE_OFF", quantity: "5", note: "spoiled" } });
+  assert.equal(valid.status, 201);
+  assert.equal(await available(), "20.00");
+  assert.equal((await api("POST", `stock/requests/${valid.body.id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  assert.equal(await available(), "15.00");
 });
 
 test("selling takes stock off, you cannot oversell, and cancelling returns it once", async () => {
@@ -411,6 +438,31 @@ test("eggs recorded by grade sum to the total and give the flock's production ra
   assert.equal(day.eggs_cracked, "10.00");
   assert.equal(day.eggs, "100.00"); // 40 + 30 + 20 + 10
   assert.equal(day.production_rate, "100"); // 100 eggs across 100 birds
+});
+
+test("separate flock submissions preserve their own grades and available-bird production rates", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const create = async (name, birds) => (await api("POST", "flocks", { token: ceo.token, json: { name, birds, placed_date: "2026-01-01" } })).body.id;
+  const a = await create("Batch A", "500"), b = await create("Batch B", "300");
+  const date = recentDate(1);
+  for (const line of [
+    { flock_id: a, deaths: "10", eggs_large: "200", eggs_medium: "120", eggs_small: "60", eggs_cracked: "12" },
+    { flock_id: b, eggs_large: "100", eggs_medium: "60", eggs_small: "15", eggs_cracked: "5" },
+  ]) assert.equal((await api("POST", "flocks/record", { token: manager.token, json: { date, lines: [line] } })).status, 201);
+  const requests = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.filter(r => r.status === "PENDING");
+  assert.equal(requests.length, 2);
+  for (const r of requests) assert.equal((await api("POST", `flocks/requests/${r.id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  const rows = (await api("GET", `flocks/daily?date=${date}`, { token: ceo.token })).body.flocks;
+  const one = rows.find(r => r.id === a), two = rows.find(r => r.id === b);
+  assert.equal(one.closing, 490);
+  assert.equal(one.eggs, "392.00");
+  assert.equal(one.eggs_cracked, "12.00");
+  assert.equal(Number(one.production_rate), 80);
+  assert.equal(two.closing, 300);
+  assert.equal(two.eggs, "180.00");
+  assert.equal(two.eggs_cracked, "5.00");
+  assert.equal(Number(two.production_rate), 60);
 });
 
 test("health, weight, per-flock profit, and switching a manager up to general manager", async () => {

@@ -421,12 +421,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitKyc(fields: Map<String, String>, idPhoto: Uri, selfie: Uri) = guarded {
         val ctx = app
-        val idFile = prepareJpeg(ctx, idPhoto, "id")
-            ?: throw ApiException(0, "Could not read the ID photo. Take it again with the Take photo button, or pick a clear JPEG or PNG from the gallery.")
-        val selfieFile = prepareJpeg(ctx, selfie, "selfie")
-            ?: throw ApiException(0, "Could not read the selfie. Take it again with the Take photo button, or pick a clear JPEG or PNG from the gallery.")
-        update(api.submitKyc(fields, idFile, selfieFile))
-        idFile.delete(); selfieFile.delete()
+        val idFile = prepareJpeg(ctx, idPhoto, "id") ?: throw ApiException(0, "Could not read the ID photo.")
+        try {
+            val selfieFile = prepareJpeg(ctx, selfie, "selfie") ?: throw ApiException(0, "Could not read the selfie. Choose another photo.")
+            try {
+                update(api.submitKyc(fields, idFile, selfieFile))
+            } finally {
+                selfieFile.delete()
+            }
+        } finally {
+            idFile.delete()
+        }
         back()
         message = "KYC submitted. Your manager will review it."
     }
@@ -815,7 +820,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         flockRequests = api.flockRequests()
     }
 
-    fun loadFlockDay(date: String) = guarded { flockDay = api.flockDay(date.trim()) }
+    private var flockDayLoad = 0L
+    var flockDayDate by mutableStateOf<String?>(null)
+        private set
+
+    fun loadFlockDay(date: String) {
+        val sequence = ++flockDayLoad
+        val sessionId = me?.userId
+        flockDay = emptyList()
+        flockDayDate = null
+        guarded {
+            val rows = api.flockDay(date.trim())
+            if (sequence == flockDayLoad && sessionId == me?.userId) {
+                flockDay = rows
+                flockDayDate = date.trim()
+            }
+        }
+    }
 
     fun createFlock(name: String, breed: String, birds: String, placed: String) = guarded {
         api.createFlock(name.trim(), breed.trim(), birds.trim(), placed.trim())

@@ -141,10 +141,9 @@ export async function submitRequest(q, user, b, ctx) {
   const [product] = Number.isInteger(productId) ? await q`select id from farm.products where id = ${productId}` : [];
   if (!product) throw new BadRequest("Choose a product from the list.");
   const date = entryDate(b.date);
-  // Managers, the CEO and the owner load stock directly: the entry takes effect at once, with no CEO
-  // approval (still audited). Insert and apply happen in one transaction, so an invalid write-off
-  // (more than is on hand) rolls back and leaves no stray request.
-  const autoApply = user.role === "CEO" || user.role === "DEVELOPER" || user.role === "MANAGER";
+  // Production managers submit for approval. Only the General Manager or owner may
+  // apply stock directly, in the same transaction as recording the request.
+  const autoApply = user.role === "CEO" || user.role === "DEVELOPER";
   return await q.begin(async (t) => {
     const [row] = await t`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date)
       values (${productId}, ${kind}, ${fmt(qty)}, ${note}, ${user.id}, ${date}) returning id`;
