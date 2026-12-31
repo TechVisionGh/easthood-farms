@@ -35,6 +35,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+// Eastward Farms is in Ghana. Use the farm day, not a phone's configured time zone.
+internal fun farmToday() = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Accra"))
+
 sealed interface Screen {
     data object Login : Screen
     data object CashierHome : Screen
@@ -531,7 +534,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun loadHome() = guarded {
         val session = me ?: return@guarded
         val token = app.tokens.token
-        val date = java.time.LocalDate.now().toString()
+        val date = farmToday().toString()
         homeOverview = null
         staff = emptyList()
         val feed = optionalHomeFeed { api.home(date) }
@@ -726,22 +729,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "Saved."
     }
 
-    /** Builds the report and hands the file to the phone's share sheet so it can be saved, emailed or opened. */
+    /** Save a real CSV in Downloads on modern Android; the share sheet is optional. */
     fun downloadReport(ctx: android.content.Context, which: String, from: String, to: String) = guarded {
-        val (name, bytes) = api.downloadReport(which, from.trim(), to.trim())
-        val dir = java.io.File(ctx.cacheDir, "reports").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = java.io.File(dir, name)
-        file.writeBytes(bytes)
-        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        val (suggestedName, bytes) = api.downloadReport(which, from.trim(), to.trim())
+        val name = java.io.File(suggestedName).name
+        val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (modern) {
+                val resolver = ctx.contentResolver
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Eastward Farms")
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val target = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Could not create the report in Downloads.")
+                try {
+                    val stream = resolver.openOutputStream(target) ?: error("Could not open the report file.")
+                    stream.use { it.write(bytes) }
+                    val visible = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    check(resolver.update(target, visible, null, null) == 1) { "Could not finish saving the report." }
+                    target
+                } catch (e: Exception) {
+                    resolver.delete(target, null, null)
+                    throw e
+                }
+            } else {
+                val dir = java.io.File(ctx.cacheDir, "reports/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+                val file = java.io.File(dir, name).apply { writeBytes(bytes) }
+                androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            }
+        }
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(android.content.Intent.EXTRA_STREAM, uri)
             putExtra(android.content.Intent.EXTRA_SUBJECT, name)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        message = "Report ready: $name. Choose where to save or send it."
-        ctx.startActivity(android.content.Intent.createChooser(send, "Save or send report").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        message = if (modern) "Report saved in Downloads / Eastward Farms. You can also share it." else "Report ready: $name. Choose where to save or send it."
+        try {
+            ctx.startActivity(android.content.Intent.createChooser(send, if (modern) "Share saved report (optional)" else "Save or send report").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: android.content.ActivityNotFoundException) {
+            if (!modern) throw e
+        }
     }
 
     // ---------------------------------------------------------------- credit

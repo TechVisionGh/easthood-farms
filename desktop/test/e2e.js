@@ -15,6 +15,7 @@ fs.mkdirSync(saves);
 const PASSWORD = "long-password-1";
 let app, page;
 const problems = [];
+const today = new Date().toISOString().slice(0, 10);
 const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 
 async function open() {
@@ -465,7 +466,14 @@ async function main() {
       await page.getByRole("main").getByRole("button", { name, exact: true }).and(page.locator(":not([aria-disabled])")).click();
       await assertSoon(() => fs.readdirSync(saves).length === before + 1, name);
     }
-    assert.match(fs.readFileSync(path.join(saves, fs.readdirSync(saves).find((f) => f.includes("summary"))), "utf8"), /Eastward Farms summary/);
+    const reportNames = fs.readdirSync(saves);
+    assert.ok(reportNames.some(f => f.includes("summary") && f.includes(today)), "today's balance file must use today's date");
+    assert.match(fs.readFileSync(path.join(saves, reportNames.find((f) => f.includes("summary"))), "utf8"), /Eastward Farms summary/);
+    const reportDateFields = page.getByRole("main").getByRole("textbox");
+    await reportDateFields.nth(0).fill(yesterday);
+    await reportDateFields.nth(1).fill(yesterday);
+    await click("Balance: money received minus money spent");
+    await assertSoon(() => fs.readdirSync(saves).some(f => f.includes("summary") && f.includes(yesterday)), "yesterday's balance file");
     await shot("09-reports");
     await menu("CEO home");
     await shot("10-ceo-home");

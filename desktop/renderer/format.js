@@ -10,9 +10,9 @@ export function prettyTime(iso) {
 
 export const minutesLabel = (m) => `${Math.floor(m / 60)} h ${m % 60} min`;
 
-/** The local date as year-month-day. */
+/** Ghana farm date (UTC), independent of the computer's time zone. */
 export function today(d = new Date()) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return d.toISOString().slice(0, 10);
 }
 export const isDate = (t) => /^\d{4}-\d{2}-\d{2}$/.test(t);
 

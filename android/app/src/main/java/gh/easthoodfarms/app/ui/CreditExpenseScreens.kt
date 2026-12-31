@@ -161,7 +161,7 @@ fun CreditDetailScreen(vm: AppViewModel, id: Long) {
 @Composable
 fun ExpensesScreen(vm: AppViewModel) {
     val isCeo = vm.me?.isCeoLike == true
-    val today = java.time.LocalDate.now()
+    val today = farmToday()
     var from by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toString()) }
     var to by rememberSaveable { mutableStateOf(today.toString()) }
     var voiding by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -206,7 +206,7 @@ fun ExpensesScreen(vm: AppViewModel) {
 fun AddExpenseScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadExpenseOptions() }
     val opts = vm.expenseOptions
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var category by rememberSaveable { mutableStateOf("") }
     var item by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }

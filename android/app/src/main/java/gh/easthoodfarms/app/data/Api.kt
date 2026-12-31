@@ -450,7 +450,8 @@ class Api(
                 val msg = try { JSONObject(String(bytes)).optString("error", "") } catch (e: Exception) { "" }
                 throw ApiException(r.code, msg.ifBlank { "Could not make the report (code ${r.code})." })
             }
-            (r.header("X-Filename") ?: "easthood-farms-$which.csv") to bytes
+            if (bytes.isEmpty() || !r.header("Content-Type").orEmpty().startsWith("text/csv", ignoreCase = true)) throw ApiException(0, "The server did not return a CSV report. Try again.")
+            (r.header("X-Filename") ?: "easthood-farms-$which-$from-to-$to.csv") to bytes
         }
     }
 }
