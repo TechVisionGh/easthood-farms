@@ -820,7 +820,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         flockRequests = api.flockRequests()
     }
 
-    fun loadFlockDay(date: String) = guarded { flockDay = api.flockDay(date.trim()) }
+    private var flockDayLoad = 0L
+    var flockDayDate by mutableStateOf<String?>(null)
+        private set
+
+    fun loadFlockDay(date: String) {
+        val sequence = ++flockDayLoad
+        val sessionId = me?.userId
+        flockDay = emptyList()
+        flockDayDate = null
+        guarded {
+            val rows = api.flockDay(date.trim())
+            if (sequence == flockDayLoad && sessionId == me?.userId) {
+                flockDay = rows
+                flockDayDate = date.trim()
+            }
+        }
+    }
 
     fun createFlock(name: String, breed: String, birds: String, placed: String) = guarded {
         api.createFlock(name.trim(), breed.trim(), birds.trim(), placed.trim())
