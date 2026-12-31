@@ -54,7 +54,14 @@ class Api(
         val text = response.use { it.body?.string().orEmpty() }
         val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
         if (ok) return json
-        val message = json.optString("error", "").ifBlank { "Something went wrong (code $code)." }
+        val summary = json.optString("error", "").ifBlank { "Something went wrong (code $code)." }
+        val fields = json.optJSONObject("fields")
+        val details = fields?.keys()?.asSequence()?.mapNotNull { key ->
+            val errors = fields?.optJSONArray(key) ?: return@mapNotNull null
+            val messages = (0 until errors.length()).map { errors.optString(it) }.filter { it.isNotBlank() }
+            if (messages.isEmpty()) null else key.replace('_', ' ').replaceFirstChar { it.uppercase() } + ": " + messages.joinToString(" ")
+        }?.joinToString(" ").orEmpty()
+        val message = listOf(summary, details).filter { it.isNotBlank() }.joinToString(" ")
         if (code == 401 && authenticated) {
             tokens.noteReason("The server refused the saved sign-in: $message")
             onUnauthorized()
