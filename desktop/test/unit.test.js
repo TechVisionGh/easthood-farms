@@ -27,6 +27,8 @@ test("money is worked out exactly, like the server", async () => {
   assert.equal(f.today(new Date("2026-01-06T00:01:00+02:00")), "2026-01-05");
   assert.deepEqual(f.eggCrates(["200", "120", "60", "30"]), { eggs: 410, crates: 13, loose: 20 });
   assert.deepEqual(f.eggCrates(["0", "", "", ""]), { eggs: 0, crates: 0, loose: 0 });
+  for (const [input, eggs] of [["", 0], ["0", 0], ["3", 90], ["0.5", 15], ["6+20", 200], ["0+7", 7], ["33333+9", 999999]]) assert.equal(f.crateEggs(input), eggs);
+  for (const invalid of ["-1", "0.01", "2+30", "1.234", "abc", "33334", "1e3"]) assert.equal(f.crateEggs(invalid), null);
 });
 
 test("the token is saved encrypted, survives a restart, and is never written when encryption is missing", () => {
