@@ -153,7 +153,7 @@ function start() {
       { label: "&File", submenu: [
         { label: "Back", accelerator: "Alt+Left", click: () => send("back") },
         { label: "Refresh", accelerator: "F5", click: () => send("refresh") },
-        { label: "Print", accelerator: "CmdOrCtrl+P", click: () => win?.webContents.print() },
+        { label: "Print receipt", accelerator: "CmdOrCtrl+P", click: () => send("print-receipt") },
         { type: "separator" },
         { label: "Quit", accelerator: "CmdOrCtrl+Q", click: quit },
       ] },
@@ -352,7 +352,18 @@ function start() {
     });
     handle("open-location-settings", () => shell.openExternal("ms-settings:privacy-location"));
     handle("copy", (text) => clipboard.writeText(String(text)));
-    handle("print", () => new Promise((resolve) => win.webContents.print({}, (done) => resolve(done))));
+    handle("print", (format) => {
+      const sizes = new Map([
+        ["A4", "A4"], ["A5", "A5"],
+        ["80mm", { width: 80000, height: 200000 }],
+        ["58mm", { width: 58000, height: 200000 }],
+      ]);
+      if (!sizes.has(format)) throw new Error("Choose a valid receipt paper size.");
+      return new Promise((resolve) => win.webContents.print({
+        silent: false, pageSize: sizes.get(format), margins: { marginType: "printableArea" },
+        landscape: false, printBackground: false,
+      }, (done, reason) => resolve({ done, reason })));
+    });
   }
 
   // ---------------------------------------------------------------- start
