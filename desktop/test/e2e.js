@@ -223,6 +223,12 @@ async function main() {
     await fill("Bird price (GHS)", "90");
     await click("Save");
     await notice("Per-flock profit now uses these prices");
+    await menu("Birds: flocks and daily records");
+    await fill("Name, for example House 1", "House 2");
+    await fill("Number of birds placed", "100");
+    await page.getByLabel("Date placed (year-month-day)").fill("2026-01-05");
+    await click("Add flock");
+    await notice("Flock added");
     await signOut();
   });
 
@@ -250,18 +256,27 @@ async function main() {
     await notice("Pending record withdrawn");
     await menu("Birds: flocks and records sent");
     for (const deaths of ["1", "3", "4"]) {
-      await click("Daily record: send to the CEO");
+      await click("Daily Bird Record");
       if (deaths === "4") await page.getByLabel("Date (year-month-day)").fill(yesterday);
       await page.getByRole("radio", { name: "House 1", exact: true }).check();
       await fill("House 1 deaths", deaths);
-      await fill("House 1 cause of death, for example heat or disease (optional)", "heat");
-      await fill("House 1 large eggs", "200");
-      await fill("House 1 medium eggs", "120");
-      await fill("House 1 small eggs", "60");
-      await fill("House 1 cracked or broken eggs", "30");
+      assert.equal(await page.getByRole("main").getByRole("textbox").count(), 7, "date plus exactly six record fields");
+      assert.equal(await page.getByRole("radio", { name: "All flocks", exact: true }).count(), 0);
+      assert.equal(await page.getByLabel("House 2 large eggs (crates)", { exact: true }).count(), 0);
+      assert.equal(await page.getByLabel("House 1 culled", { exact: true }).count(), 0);
+      await fill("House 1 large eggs (crates)", "0.01");
+      assert.equal(await btn("Send to General Manager for approval").getAttribute("aria-disabled"), "true");
+      await fill("House 1 large eggs (crates)", "6+20");
+      await fill("House 1 medium eggs (crates)", "4");
+      await fill("House 1 small eggs (crates)", "2");
+      await fill("House 1 cracked or broken eggs (crates)", "1");
+      await see("large eggs: 200 individual eggs");
+      await see("Saleable eggs: 380");
+      await see("Total eggs: 410");
+      await see(`Production rate: ${Math.round(410 / (500 - Number(deaths)) * 1000) / 10} percent`);
       await see("13 full crates and 20 loose eggs");
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
-      await click("Send to the CEO for approval");
+      await click("Send to General Manager for approval");
       await heading("Birds");
       await notice("Flock record sent to the CEO");
       if (deaths === "1") {
@@ -271,13 +286,23 @@ async function main() {
       }
     }
     await heading("Birds"); // Wait for the final flock submission to finish returning to the flock list.
-    await click("Daily record: send to the CEO");
+    await click("Daily Bird Record");
     await page.getByRole("radio", { name: "House 1", exact: true }).check();
     await see("A record for this flock is already waiting");
-    assert.equal(await page.getByLabel("House 1 large eggs", { exact: true }).count(), 0);
-    assert.equal(await btn("Send to the CEO for approval").getAttribute("aria-disabled"), "true");
-    await click("Back");
+    assert.equal(await page.getByLabel("House 1 large eggs (crates)", { exact: true }).count(), 0);
+    assert.equal(await btn("Send to General Manager for approval").getAttribute("aria-disabled"), "true");
+    await page.getByRole("radio", { name: "House 2", exact: true }).check();
+    await fill("House 2 cracked or broken eggs (crates)", "0+7");
+    await see("Total eggs: 7; 0 full crates and 7 loose eggs");
+    await see("Saleable eggs: 0");
+    await see("Production rate: 7 percent");
+    await click("Send to General Manager for approval");
     await heading("Birds");
+    await notice("Flock record sent to the CEO");
+    const batch2 = page.getByRole("article").filter({ has: page.getByRole("heading", { name: `House 2, ${today}` }) });
+    await batch2.getByLabel("Reason for deleting pending record").fill("Training mistake");
+    await batch2.getByRole("button", { name: "Withdraw pending record" }).click();
+    await notice("Pending record withdrawn");
     await menu("Expenditure");
     await click("Record an expense");
     await page.getByRole("radio", { name: "Salary" }).check();
@@ -316,7 +341,7 @@ async function main() {
     await page.getByLabel("Large eggs you confirm").fill("201");
     await click("Approve record for House 1");
     await notice("Added to stock: 6.70 crate of Eggs, Large");
-    await see("Total live birds: 495");
+    await see("Total live birds: 595");
     // 201 large eggs are 6.70 crates on top of the 98 the CEO loaded.
     await menu("Stock: approve and load");
     await see("Eggs, Large: 104.70 crate at GHS 45.50.");

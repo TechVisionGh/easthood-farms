@@ -29,6 +29,27 @@ export const two = (c) => `${c < 0 ? "-" : ""}${Math.floor(Math.abs(c) / 100)}.$
 /** Quantity times price, both in hundredths, rounded half up. */
 export const times = (q, p) => Math.floor((q * p + 50) / 100);
 export const whole = (text) => (/^\s*-?\d+\s*$/.test(text ?? "") ? Number(text) : 0);
+/** Convert a crate entry to whole eggs. A crate has 30 eggs; 2+5 means 2 crates and 5 loose eggs.
+ * Exact decimal crates (e.g. 0.5) are accepted, but fractional eggs are not. */
+export function crateEggs(text) {
+  const value = String(text ?? "").trim();
+  if (!value) return 0;
+  const mixed = /^(\d{1,5})\s*\+\s*(\d{1,2})$/.exec(value);
+  let eggs;
+  if (mixed) {
+    if (Number(mixed[2]) >= 30) return null;
+    eggs = Number(mixed[1]) * 30 + Number(mixed[2]);
+  } else {
+    const decimal = /^(\d{1,5})(?:\.(\d{1,4}))?$/.exec(value);
+    if (!decimal) return null;
+    const fraction = decimal[2] ?? "";
+    const scale = 10 ** fraction.length;
+    const numerator = (Number(decimal[1]) * scale + Number(fraction || 0)) * 30;
+    if (numerator % scale !== 0) return null;
+    eggs = numerator / scale;
+  }
+  return eggs <= 999999 ? eggs : null;
+}
 /** Individual eggs are counts, never money/quantity hundredths. */
 export function eggCrates(gradeCounts) {
   const eggs = gradeCounts.reduce((n, value) => n + whole(value), 0);

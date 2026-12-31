@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import * as V from "./vm.js";
 import {
-  amount, beforeDot, cents, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
+  amount, beforeDot, cents, crateEggs, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
   requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
 } from "./format.js";
 import {
@@ -885,7 +885,7 @@ function Flocks() {
   return html`<${Page} title="Birds">
     <p>${vm.isCeo ? "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
       : "Record the eggs collected and the deaths, culled and sold birds each day. Once the CEO approves it, the bird count changes and the eggs go into stock."}</p>
-    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily record: eggs, deaths and birds" : "Daily record: send to the CEO"}<//><//>
+    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily record: eggs, deaths and birds" : "Daily Bird Record"}<//><//>
     <${MetricTiles} items=${[
       {label:"Bird population",value:vm.flocks.length || free() ? live.reduce((n,f) => n + Number(f.birds), 0) : "Loading", detail:"Total live birds: " + live.reduce((n,f) => n + Number(f.birds), 0)},
       {label:"Active flocks",value:live.length},
@@ -949,54 +949,56 @@ function RecordFlocks() {
   const dateRef = useRef(date);
   const dayLoaded = Object.hasOwn(vm.flockDays, date);
   const datedFlocks = vm.flockDays[date] ?? [];
-  const shownFlocks = datedFlocks.filter(f => !selectedFlock || f.id === selectedFlock);
+  const shownFlocks = datedFlocks.filter(f => (vm.isCeo && !selectedFlock) || f.id === selectedFlock);
   // The opening count comes from the records. Nobody types it.
   useLoad(() => { if (isDate(dateRef.current)) V.loadFlockDay(dateRef.current); }, []);
   const of = (id, k) => v[`${id}.${k}`] ?? "";
   const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
-  const eggBreakdown = (id) => eggCrates(eggKeys.map(k => of(id, k)));
+  const eggCount = (id, k) => vm.isCeo ? whole(of(id, k)) : (crateEggs(of(id, k)) ?? 0);
+  const eggBreakdown = (id) => eggCrates(eggKeys.map(k => String(eggCount(id, k))));
   const eggsTyped = id => eggBreakdown(id).eggs;
   const projectedClosing = (f) => f.closing + whole(of(f.id, "added")) - whole(of(f.id, "deaths")) - whole(of(f.id, "culled")) - whole(of(f.id, "sold"));
-  const numericKeys = ["deaths", "culled", "sold", "added", ...eggKeys];
+  const numericKeys = vm.isCeo ? ["deaths", "culled", "sold", "added", ...eggKeys] : ["deaths", "sold", ...eggKeys];
   const nonblank = (id, k) => of(id, k).trim() !== "";
   const editable = shownFlocks.filter(f => !f.waiting && !f.recorded);
   const filled = editable.filter(f => numericKeys.some(k => nonblank(f.id, k)));
   const valid = editable.every(f =>
-    numericKeys.every(k => !nonblank(f.id, k) || (/^\d{1,7}$/.test(of(f.id, k).trim()) && whole(of(f.id, k)) <= (eggKeys.includes(k) ? 999999 : 5000000))) &&
+    numericKeys.every(k => !nonblank(f.id, k) || (!vm.isCeo && eggKeys.includes(k) ? crateEggs(of(f.id, k)) !== null : (/^\d{1,7}$/.test(of(f.id, k).trim()) && whole(of(f.id, k)) <= (eggKeys.includes(k) ? 999999 : 5000000)))) &&
     eggsTyped(f.id) <= 999999 && projectedClosing(f) >= 0);
   const allDone = shownFlocks.length > 0 && editable.length === 0;
-  return html`<${Page} title="Daily record">
+  return html`<${Page} title=${vm.isCeo ? "Daily record" : "Daily Bird Record"}>
     <p>${vm.isCeo ? "Your entries take effect straight away, and the eggs go into stock. Record each flock's birds and eggs separately below."
-      : "Enter the eggs collected and what happened to each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade. Once the CEO approves, the bird count changes and the eggs go into stock."}</p>
+      : "Choose one batch and enter its birds and egg crates. Submit each batch separately to the General Manager for approval. Opening and available birds are calculated automatically."}</p>
     <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${(d) => { dateRef.current = d; setDate(d); setV({}); setNote(""); selectFlock(0); if (isDate(d)) V.loadFlockDay(d); }} /></div>
     ${!dayLoaded && free() && isDate(date) && html`<p>Flock records have not loaded for this date.</p><${Btn} secondary onClick=${() => V.loadFlockDay(date)}>Reload flocks<//>`}
     ${dayLoaded && datedFlocks.length === 0 && free() && html`<p>No flocks are available for this date. Ask your General Manager to add flocks.</p>`}
-    ${datedFlocks.length > 0 && html`<${Radios} legend="Select flock or batch" options=${[[0, "All flocks"], ...datedFlocks.map(f => [f.id, f.name])]} value=${selectedFlock} onChange=${selectFlock} />`}
+    ${datedFlocks.length > 0 && html`<${Radios} legend="Select flock or batch" options=${[...(vm.isCeo ? [[0, "All flocks"]] : []), ...datedFlocks.map(f => [f.id, f.name])]} value=${selectedFlock} onChange=${selectFlock} />`}
+    ${!vm.isCeo && datedFlocks.length > 0 && !selectedFlock && html`<p>Select a batch to begin recording.</p>`}
     <${Grid}>${shownFlocks.map((f) => html`<${Card} key=${f.id} title=${f.name}>
       <p>Opening birds: ${f.opening}. Available birds: ${f.closing}.</p>
       ${f.recorded && html`<p>Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}; eggs ${beforeDot(f.eggs)} (L ${beforeDot(f.eggs_large)}, M ${beforeDot(f.eggs_medium)}, S ${beforeDot(f.eggs_small)}, cracked ${beforeDot(f.eggs_cracked)}).</p>`}
       ${f.production_rate && html`<p>Production rate that day: ${f.production_rate} percent (eggs per bird). Mortality: ${f.mortality} percent.</p>`}
       ${f.waiting ? html`<p>A record for this flock is already waiting for the CEO on this date. Use Birds: flocks and records sent to review or withdraw a pending record.</p>` : f.recorded ? html`<p>This flock's daily record is approved. It cannot be submitted twice. Ask the General Manager if the approved record needs review.</p>` : html`
       <${Field} label=${`${f.name} deaths`} mode="numeric" ...${bind(f.id, "deaths")} />
-      <${Field} label=${`${f.name} cause of death, for example heat or disease (optional)`} ...${bind(f.id, "cause")} />
-      <${Field} label=${`${f.name} culled`} mode="numeric" ...${bind(f.id, "culled")} />
+      ${vm.isCeo && html`<${Field} label=${`${f.name} cause of death, for example heat or disease (optional)`} ...${bind(f.id, "cause")} />
+      <${Field} label=${`${f.name} culled`} mode="numeric" ...${bind(f.id, "culled")} />`}
       <${Field} label=${`${f.name} birds sold`} mode="numeric" ...${bind(f.id, "sold")} />
-      <${Field} label=${`${f.name} birds added`} mode="numeric" ...${bind(f.id, "added")} />
-      <p><strong>Eggs collected, by grade</strong> — enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if no eggs were collected.</p>
-      <${Field} label=${`${f.name} large eggs`} mode="numeric" ...${bind(f.id, "eggs_large")} />
-      <${Field} label=${`${f.name} medium eggs`} mode="numeric" ...${bind(f.id, "eggs_medium")} />
-      <${Field} label=${`${f.name} small eggs`} mode="numeric" ...${bind(f.id, "eggs_small")} />
-      <${Field} label=${`${f.name} cracked or broken eggs`} mode="numeric" ...${bind(f.id, "eggs_cracked")} />
+      ${vm.isCeo && html`<${Field} label=${`${f.name} birds added`} mode="numeric" ...${bind(f.id, "added")} />`}
+      <p><strong>Eggs collected, by grade</strong> — ${vm.isCeo ? "enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if no eggs were collected." : "enter crates (30 eggs each). For loose eggs, enter 2+5 for two crates and five eggs, or 0+5 for five eggs. Enter zero if none."}</p>
+      ${[["eggs_large", "large eggs"], ["eggs_medium", "medium eggs"], ["eggs_small", "small eggs"], ["eggs_cracked", "cracked or broken eggs"]].map(([k, label]) => html`<${Field} key=${k} label=${f.name + " " + label + (vm.isCeo ? "" : " (crates)")} mode=${vm.isCeo ? "numeric" : "text"} ...${bind(f.id, k)} />
+        ${!vm.isCeo && nonblank(f.id, k) && crateEggs(of(f.id,k)) !== null && html`<p role="status">${label}: ${eggCount(f.id,k)} individual eggs.</p>`}`)}
+      
       ${eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Total eggs: ${eggsTyped(f.id)}; ${eggBreakdown(f.id).crates} full crates and ${eggBreakdown(f.id).loose} loose eggs.${projectedClosing(f) > 0 ? ` Production rate: ${Math.round(eggsTyped(f.id) / projectedClosing(f) * 1000) / 10} percent.` : ""}</p>`}
+      ${!vm.isCeo && eggKeys.some(k => nonblank(f.id, k)) && valid && html`<p>Saleable eggs: ${eggsTyped(f.id) - eggCount(f.id,"eggs_cracked")}. Cracked and broken eggs count toward production only.</p>`}
       <p>Closing birds once approved: ${projectedClosing(f)}</p>`}<//>`)}<//>
     ${allDone && html`<p role="status">All selected flocks already have a record for this date. Choose another date or flock.</p>`}
-    ${!valid && html`<p role="alert" class="error">Enter valid whole numbers. Deaths, culled and sold birds cannot exceed available birds plus additions.</p>`}
-    <div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>
-    <p>${selectedFlock ? "Submit only the selected flock’s record." : "Submit all filled, unrecorded flock records. Blank and already recorded flocks are skipped."}</p>
+    ${!valid && html`<p role="alert" class="error">${vm.isCeo ? "Enter valid whole numbers. Deaths, culled and sold birds cannot exceed available birds plus additions." : "Enter whole bird counts and valid egg crates (for example 2, 0.5 or 2+5). Deaths and sold birds cannot exceed available birds."}</p>`}
+    ${vm.isCeo && html`<div class="narrow left"><${Field} label="Note (optional)" value=${note} onInput=${setNote} /></div>`}
+    ${vm.isCeo && html`<p>${selectedFlock ? "Submit only the selected flock’s record." : "Submit all filled, unrecorded flock records. Blank and already recorded flocks are skipped."}</p>`}
     <${Actions}><${Btn} enabled=${free() && valid && filled.length > 0 && isDate(date)} onClick=${() => V.submitFlockRecord(date, note, filled.map((f) => ({
-      flock_id: f.id, ...Object.fromEntries(["deaths", "cause", "culled", "sold", "added", ...eggKeys].map((k) => [k, of(f.id, k).trim()])),
-    })))}>${vm.isCeo ? "Save bird record" : "Send to the CEO for approval"}<//><//><//>`;
+      flock_id: f.id, ...Object.fromEntries((vm.isCeo ? ["deaths", "cause", "culled", "sold", "added", ...eggKeys] : ["deaths", "sold", ...eggKeys]).map(k => [k, !vm.isCeo && eggKeys.includes(k) && nonblank(f.id,k) ? String(eggCount(f.id,k)) : of(f.id,k).trim()])),
+    })))}>${vm.isCeo ? "Save bird record" : "Send to General Manager for approval"}<//><//><//>`;
 }
 
 // ------------------------------------------------------------------ feed and FCR
