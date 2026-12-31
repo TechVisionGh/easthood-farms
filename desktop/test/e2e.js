@@ -327,42 +327,16 @@ async function main() {
     await signOut();
   });
 
-  await step("cashier: KYC with a picture file and the camera", async () => {
+  await step("new cashier can start work without KYC or location permissions", async () => {
     await signIn("Cashier", "ama", "another-long-pass");
     await heading("My work, Ama Mensah");
-    await click("Start KYC");
-    for (const [l, v] of [["Full legal name", "Ama Mensah"], ["Date of birth (YYYY-MM-DD)", "1995-04-12"], ["Residential address", "12 Farm Road, Kumasi"],
-      ["Emergency contact name", "Kojo Mensah"], ["Emergency contact phone", "0241234567"], ["ID number", "GHA-123456789-0"]]) await fill(l, v);
-    await page.locator("input[type=file]").first().setInputFiles(path.join(__dirname, "../assets/icon.png"));
-    await notice("Photo of the ID (front): photo added");
-    await btn("Take photo with the camera").nth(1).click();
-    await page.getByRole("dialog", { name: "Selfie" }).waitFor();
-    await see("The camera is on.");
-    await click("Take photo");
-    await notice("Selfie: photo added");
-    await shot("05-kyc");
-    await click("Submit for review");
-    await notice("KYC submitted");
-    await signOut();
-  });
-
-  await step("manager: review KYC, full ID number and photos", async () => {
-    await signIn("Production Manager", "kwame");
-    await see("1 KYC submission waiting for your review.");
-    await click("Ama Mensah", false);
-    await click("View ID photo");
-    const img = page.getByRole("img", { name: "ID photo of Ama Mensah" });
-    await img.waitFor();
-    assert.ok(await img.evaluate(async (i) => { await i.decode(); return i.naturalWidth > 100; }));
-    await click("Close");
-    await click("View selfie");
-    await page.getByRole("dialog", { name: "Selfie" }).waitFor();
-    await page.keyboard.press("Escape");
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-    await click("Show full ID number (this is logged)");
-    await see("GHA-123456789-0");
-    await click("Approve");
-    await notice("KYC approved");
+    assert.equal(await btn("Start KYC").count(), 0);
+    assert.equal(await btn("I agree, allow location sharing").count(), 0);
+    await click("Clock in");
+    await heading("Point of sale");
+    await menu("My work");
+    await click("Clock out");
+    await notice("You are clocked out");
     await signOut();
   });
 
@@ -526,6 +500,7 @@ async function main() {
     for (const r2 of ["GET credit", "POST kyc", "GET staff/$id/kyc/id", "GET staff/$id/kyc/selfie",
       ...["sales", "cashiers", "movements", "stock", "daily", "flocks", "credit", "expenses", "summary"].map((n) => `GET reports/${n}`)]) android.add(r2);
     android.delete("POST stock/requests"); // in Api.kt, but no Android screen calls it: the daily record replaced it
+    for (const route of ["POST kyc", "GET staff/$id/kyc/id", "GET staff/$id/kyc/selfie", "POST staff/$id/kyc/decision", "POST staff/$id/kyc/reveal-id"]) android.delete(route); // historical KYC only, not required for work
     android.delete("POST location/points"); // disabled legacy endpoint; no current app should upload positions
     android.delete("GET staff"); // the desktop overview, and its KYC-pending count, now come from GET /home in one request
     const used = new Set(await (await fetch(`${HOST}/test/calls`)).json());

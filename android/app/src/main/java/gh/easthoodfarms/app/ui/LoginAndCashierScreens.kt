@@ -89,31 +89,20 @@ internal fun RoleOptions(selected: String, onSelect: (String) -> Unit) {
     }
 }
 
-// ------------------------------------------------------------------ cashier home (KYC, consent, clock in)
+// ------------------------------------------------------------------ cashier home and attendance
 
 @Composable
 fun CashierHomeScreen(vm: AppViewModel) {
     val me = vm.me ?: return
     ScreenScaffold("My work, ${me.name}", vm, showBack = false) {
-        Text("Before you can sell, your KYC must be approved and you must clock in.")
-        Section("1. KYC") {
-            Text("Status: ${kycLabel(me.kycStatus)}")
-            if (me.kycNote.isNotBlank()) Text("Reviewer note: ${me.kycNote}")
-            when (me.kycStatus) {
-                "NOT_SUBMITTED" -> BigButton("Start KYC") { vm.go(Screen.Kyc) }
-                "REJECTED" -> BigButton("Fix and resubmit KYC") { vm.go(Screen.Kyc) }
-                "PENDING" -> Text("Your manager is reviewing it.")
-            }
-        }
-        Section("2. Clock in") {
+        Text("Clock in to start work and record sales.")
+        Section("Clock in") {
             if (me.clockedIn) {
                 Text("You clocked in at ${prettyTime(me.clockInAt)}.")
                 BigButton("Go to POS") { vm.showPos() }
                 BigButton("Clock out", secondary = true, enabled = !vm.busy) { vm.clockOut() }
             } else {
-                val ready = !me.policy.requireKyc || me.kycStatus == "APPROVED"
-                if (!ready) Text("Wait for KYC approval first.")
-                BigButton("Clock in", enabled = ready && !vm.busy) { vm.clockIn() }
+                BigButton("Clock in", enabled = !vm.busy) { vm.clockIn() }
             }
         }
         AppLockToggle(vm)

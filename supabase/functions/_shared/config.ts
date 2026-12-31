@@ -35,8 +35,8 @@ export function cfg() {
     kycEncryptionKey: get("KYC_ENCRYPTION_KEY"),
     bootstrapToken: get("BOOTSTRAP_TOKEN"),
 
-    requireKycApprovedForPos: bool("REQUIRE_KYC_APPROVED_FOR_POS", true),
-    requireLocationForShift: bool("REQUIRE_LOCATION_FOR_SHIFT", true),
+    requireKycApprovedForPos: false,
+    requireLocationForShift: false,
     locationPingIntervalSeconds: int("LOCATION_PING_INTERVAL_SECONDS", 120),
     locationStaleAfterSeconds: int("LOCATION_STALE_AFTER_SECONDS", 600),
     locationMaxBatch: 100,

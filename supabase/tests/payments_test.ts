@@ -13,7 +13,7 @@ const sums = async (saleId: number) => {
 
 // ---------------------------------------------------------------- gates
 
-t("a cashier who is not ready cannot sell", async () => {
+t("cashier must clock in to sell, but KYC and GPS consent are not required", async () => {
   const { cashier } = await readyCashier();
   const body = { items: [{ product_id: await stockedProduct("10"), quantity: "1" }] };
 
@@ -22,11 +22,9 @@ t("a cashier who is not ready cannot sell", async () => {
   await sql`insert into farm.work_sessions (employee_id) values (${cashier.id})`;
 
   await sql`update farm.kyc_profiles set status = 'PENDING' where employee_id = ${cashier.id}`;
-  assert.match((await api("POST", "sales", { token: cashier.token, json: body })).body.error, /KYC/);
-  await sql`update farm.kyc_profiles set status = 'APPROVED' where employee_id = ${cashier.id}`;
 
   await sql`update farm.location_consents set granted = false where employee_id = ${cashier.id}`;
-  assert.equal((await api("POST", "sales", { token: cashier.token, json: body })).status, 201, "GPS consent is no longer required for sales");
+  assert.equal((await api("POST", "sales", { token: cashier.token, json: body })).status, 201, "Pending KYC and revoked GPS consent do not block sales");
 });
 
 t("sale totals are exact, prices come from the CEO list, bad items are refused", async () => {

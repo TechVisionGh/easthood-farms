@@ -65,11 +65,6 @@ export async function saleJson(q, saleId) {
 export async function assertCanSell(q, cashier) {
   const [fresh] = await q`select is_active, role from farm.employees where id = ${cashier.id}`;
   if (!fresh || !fresh.is_active || fresh.role !== "CASHIER") throw new RuleError("Only active cashiers can record sales.");
-  const c = cfg();
-  if (c.requireKycApprovedForPos) {
-    const [kyc] = await q`select status from farm.kyc_profiles where employee_id = ${cashier.id}`;
-    if (!kyc || kyc.status !== "APPROVED") throw new RuleError("Your KYC has not been approved yet. Complete it, then wait for your manager.");
-  }
   const session = await openSession(q, cashier.id);
   if (!session) throw new RuleError("Clock in before making sales.");
   return session;

@@ -88,21 +88,18 @@ test("a manager cannot review a cashier who is not theirs", async () => {
 
 // ---------------------------------------------------------------- consent and shifts
 
-test("clock in needs KYC approved but no location; clock out is blocked while a sale is open", async () => {
+test("clock in needs neither KYC nor location; clock out is blocked while a sale is open", async () => {
   const manager = await makePerson("MANAGER");
   const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
-  const here = () => ({ latitude: 5.6, longitude: -0.2, accuracy: 10, recorded_at_ms: Date.now() });
-  // No KYC yet.
-  let r = await api("POST", "shift/clock-in", { token: cashier.token, json: here() });
-  assert.equal(r.status, 409);
-  await db()`insert into farm.kyc_profiles (employee_id, status) values (${cashier.id}, 'APPROVED')`;
-  r = await api("POST", "shift/clock-in", { token: cashier.token, json: {} });
+  let r = await api("POST", "shift/clock-in", { token: cashier.token, json: {} });
+  assert.equal(r.body.kyc.status, "NOT_SUBMITTED");
+  assert.equal(r.body.policy.require_kyc, false);
   assert.equal(r.status, 200);
   assert.equal(r.body.policy.require_location, false);
   assert.equal(r.body.clocked_in, true);
   // Open a sale, then clock-out is refused.
   const product_id = await stockedProduct("10.00");
-  await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } });
+  assert.equal((await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } })).status, 201);
   r = await api("POST", "shift/clock-out", { token: cashier.token, json: {} });
   assert.match(r.body.error, /open sales/i);
 });

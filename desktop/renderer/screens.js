@@ -88,23 +88,14 @@ function AppLockToggle() {
 
 function CashierHome() {
   const { me } = vm;
-  const ready = (!me.policy.require_kyc || me.kyc.status === "APPROVED");
   return html`<${Page} title=${`My work, ${me.user.name}`} showBack=${false}>
-    <p>Before you can sell, your KYC must be approved and you must clock in.</p>
+    <p>Clock in to start work and record sales.</p>
     <${Grid}>
-      <${Section} title="1. KYC">
-        <p>Status: ${kycLabel(me.kyc.status)}</p>
-        ${me.kyc.note && html`<p>Reviewer note: ${me.kyc.note}</p>`}
-        ${me.kyc.status === "NOT_SUBMITTED" && html`<${Btn} onClick=${() => V.go("Kyc")}>Start KYC<//>`}
-        ${me.kyc.status === "REJECTED" && html`<${Btn} onClick=${() => V.go("Kyc")}>Fix and resubmit KYC<//>`}
-        ${me.kyc.status === "PENDING" && html`<p>Your manager is reviewing it.</p>`}
-      <//>
-      <${Section} title="2. Clock in">
+      <${Section} title="Clock in">
         ${me.clocked_in
           ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p>
               <${Btn} onClick=${V.showPos}>Go to POS<//><${Btn} secondary enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
-          : html`${!ready && html`<p>Wait for KYC approval first.</p>`}
-              <${Btn} enabled=${ready && free()} onClick=${V.clockIn}>Clock in<//>`}
+          : html`<${Btn} enabled=${free()} onClick=${V.clockIn}>Clock in<//>`}
       <//>
       <${AppLockToggle} />
     <//><//>`;
