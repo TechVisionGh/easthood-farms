@@ -21,7 +21,7 @@ async function open() {
   app = await _electron.launch({
     args: [path.join(__dirname, ".."), ...(process.platform === "linux" ? ["--no-sandbox", "--password-store=basic", "--disable-gpu"] : []), "--use-fake-device-for-media-stream"],
     env: { ...process.env, EF_API_BASE_URL: `${HOST}/api/v1/`, EF_USER_DATA: path.join(tmp, "data"), EF_SAVE_DIR: saves, EF_TEST_STORAGE: "1",
-      EF_FAKE_LOCATION: JSON.stringify({ latitude: 5.6037, longitude: -0.187, accuracy: 15 }) },
+      EF_FAKE_LOCATION: JSON.stringify({ error: "UNAVAILABLE" }) },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(10_000);
@@ -71,15 +71,7 @@ async function main() {
     await page.getByRole("heading", { name: "Live birds", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Eggs recorded today", exact: true }).waitFor();
     await shot("12-farm-overview");
-    await fill("Workplace name", "Test farm");
-    await see("Not set yet, so nobody can clock in.");
-    await click("Use my current location");
-    await notice("Location picked, accurate to about 15 metres");
-    assert.equal(await page.getByLabel("Workplace latitude").inputValue(), "5.603700");
-    await page.getByRole("button", { name: "Check the workplace on Google Maps" }).waitFor();
-    await fill("Allowed distance from the centre, in metres (25 to 2000)", "150");
-    await click("Save workplace and enforce clock-in");
-    await notice("Workplace saved. Clock-in verification is active.");
+    assert.equal(await page.getByRole("heading", { name: "Workplace clock-in" }).count(), 0);
   });
 
   await step("CEO: payments setup and email setup", async () => {
@@ -236,11 +228,8 @@ async function main() {
   await step("manager: shift, daily stock and birds, expense", async () => {
     await signIn("Production Manager", "kwame");
     await heading("Cashiers");
-    await click("I agree, allow location sharing");
-    await notice("Location sharing is on");
     await click("Clock in");
     await notice("You are clocked in");
-    await see("Your location is shared while you are clocked in.");
     await shot("03-manager-home");
     await click("Sign out");
     await notice("Clock out before signing out");
@@ -354,12 +343,6 @@ async function main() {
     await shot("05-kyc");
     await click("Submit for review");
     await notice("KYC submitted");
-    await click("I agree, allow location sharing");
-    await notice("Location sharing is on");
-    await click("Turn location sharing off");
-    await notice("Location sharing is off");
-    await click("I agree, allow location sharing");
-    await notice("Location sharing is on");
     await signOut();
   });
 
@@ -462,14 +445,13 @@ async function main() {
     await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
     await open();
     await heading("My work, Ama Mensah");
-    await see("Your location is shared while you are clocked in.");
     await page.waitForTimeout(500);
     await click("Clock out");
     await notice("You are clocked out");
     await signOut();
   });
 
-  await step("CEO: every report, staff location, unmatched payment", async () => {
+  await step("CEO: every report, staff attendance, unmatched payment", async () => {
     await fetch(`${HOST}/test/unmatched`, { method: "POST" });
     await signIn("General Manager", "boss");
     await menu("Download reports");
@@ -485,8 +467,8 @@ async function main() {
     await menu("CEO home");
     await shot("10-ceo-home");
     await click("Ama Mensah", false);
-    await see("5.603700, -0.187000");
-    await see("Location events (latest 100)");
+    await see("Shifts");
+    assert.equal(await page.getByRole("heading", { name: "Location events (latest 100)" }).count(), 0);
     await shot("11-staff-detail");
     await menu("Unmatched payments");
     await click("Mark as settled");
@@ -544,8 +526,10 @@ async function main() {
     for (const r2 of ["GET credit", "POST kyc", "GET staff/$id/kyc/id", "GET staff/$id/kyc/selfie",
       ...["sales", "cashiers", "movements", "stock", "daily", "flocks", "credit", "expenses", "summary"].map((n) => `GET reports/${n}`)]) android.add(r2);
     android.delete("POST stock/requests"); // in Api.kt, but no Android screen calls it: the daily record replaced it
+    android.delete("POST location/points"); // disabled legacy endpoint; no current app should upload positions
     android.delete("GET staff"); // the desktop overview, and its KYC-pending count, now come from GET /home in one request
     const used = new Set(await (await fetch(`${HOST}/test/calls`)).json());
+    assert.ok(!used.has("POST location/points"), "attendance does not upload GPS positions");
     const missing = [...android].filter((c) => !used.has(c));
     console.log(`\n  ${android.size} Android requests, missing on desktop: ${missing.join(", ") || "none"}`);
     assert.deepEqual(missing, []);

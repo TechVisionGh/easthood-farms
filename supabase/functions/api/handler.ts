@@ -31,7 +31,6 @@ import {
 } from "../_shared/flocks.ts";
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "../_shared/insights.ts";
 import { flockEnvironment, recordEnvironment } from "../_shared/environment.ts";
-import { getWorkplace, saveWorkplace } from "../_shared/workplace.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
 import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
 
@@ -111,20 +110,19 @@ async function readJson(req: Request): Promise<Row> {
 
 async function myState(sql: Sql, user: Employee): Promise<Row> {
   const c = cfg();
-  const workplace = await getWorkplace(sql);
   const [kyc] = await sql`select status, review_note from farm.kyc_profiles where employee_id = ${user.id}`;
   const session = user.role === "CASHIER" || user.role === "MANAGER" ? await openSession(sql, user.id) : undefined;
   return {
     user: { id: user.id, username: user.username, name: displayName(user), role: user.role },
     kyc: { status: kyc?.status ?? "NOT_SUBMITTED", note: kyc?.review_note ?? "" },
-    location_consent: await hasConsent(sql, user.id),
+    location_consent: false,
     clocked_in: !!session,
     clock_in_at: iso(session?.clock_in_at),
     policy: {
       require_kyc: c.requireKycApprovedForPos,
-      require_location: c.requireLocationForShift || !!workplace,
-      workplace_configured: !!workplace,
-      workplace: user.role === "CEO" ? workplace : null,
+      require_location: false,
+      workplace_configured: false,
+      workplace: null,
       ping_interval_seconds: c.locationPingIntervalSeconds,
       max_batch: c.locationMaxBatch,
       receiving_number: await getReceivingNumber(sql),
@@ -266,11 +264,6 @@ route("POST", "location/consent", SHIFT_ROLES, async ({ sql, user, ctx, body }) 
   return json(await myState(sql, user));
 });
 
-route("POST", "settings/workplace", CEO_ONLY, async ({ sql, user, ctx, body }) => {
-  await saveWorkplace(sql, user.id, await body(), ctx);
-  return json(await myState(sql, user));
-});
-
 route("POST", "shift/clock-in", SHIFT_ROLES, async ({ sql, user, ctx, body }) => {
   const b = await body();
   await clockIn(sql, user, b.latitude, b.longitude, ctx, b);
@@ -290,7 +283,7 @@ route("POST", "location/points", SHIFT_ROLES, async ({ sql, user, ctx, body }) =
   if (!Array.isArray(b.points) || b.points.length === 0) return fail("Send a non-empty list called points.");
   if (b.points.length > max) return fail(`At most ${max} points per upload.`);
   // 200 even when some are rejected: the app should drop them rather than retry forever.
-  return json(await recordPings(sql, user, b.points, ctx));
+  return json({ accepted: 0, rejected: b.points.length });
 });
 
 // ---------------------------------------------------------------- cashier: sales

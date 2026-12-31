@@ -36,7 +36,6 @@ import {
 } from "./lib/flocks.js";
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "./lib/insights.js";
 import { flockEnvironment, recordEnvironment } from "./lib/environment.js";
-import { getWorkplace, saveWorkplace } from "./lib/workplace.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
 import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
 
@@ -76,20 +75,19 @@ const apkUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1
 
 async function myState(sql, user) {
   const c = cfg();
-  const workplace = await getWorkplace(sql);
   const [kyc] = await sql`select status, review_note from farm.kyc_profiles where employee_id = ${user.id}`;
   const session = user.role === "CASHIER" || user.role === "MANAGER" ? await openSession(sql, user.id) : undefined;
   return {
     user: { id: user.id, username: user.username, name: displayName(user), role: user.role },
     kyc: { status: kyc?.status ?? "NOT_SUBMITTED", note: kyc?.review_note ?? "" },
-    location_consent: await hasConsent(sql, user.id),
+    location_consent: false,
     clocked_in: !!session,
     clock_in_at: iso(session?.clock_in_at),
     policy: {
       require_kyc: c.requireKycApprovedForPos,
-      require_location: c.requireLocationForShift || !!workplace,
-      workplace_configured: !!workplace,
-      workplace: isCeoLike(user.role) ? workplace : null,
+      require_location: false,
+      workplace_configured: false,
+      workplace: null,
       ping_interval_seconds: c.locationPingIntervalSeconds,
       max_batch: c.locationMaxBatch,
       receiving_number: await getReceivingNumber(sql),
@@ -384,12 +382,6 @@ export function createApp() {
     res.json(await myState(sql, req.user));
   });
 
-  route("post", "/settings/workplace", CEO_PLUS, async (req, res) => {
-    const sql = db();
-    await saveWorkplace(sql, req.user.id, req.body ?? {}, ctxOf(req));
-    res.json(await myState(sql, req.user));
-  });
-
   route("post", "/shift/clock-in", SHIFT_ROLES, async (req, res) => {
     const sql = db();
     await clockIn(sql, req.user, req.body?.latitude, req.body?.longitude, ctxOf(req), req.body ?? {});
@@ -408,7 +400,7 @@ export function createApp() {
     const points = req.body?.points;
     if (!Array.isArray(points) || points.length === 0) return res.status(400).json({ error: "Send a non-empty list called points." });
     if (points.length > max) return res.status(400).json({ error: `At most ${max} points per upload.` });
-    res.json(await recordPings(sql, req.user, points, ctxOf(req)));
+    res.json({ accepted: 0, rejected: points.length });
   });
 
   // ---------------------------------------------------------------- cashier: sales

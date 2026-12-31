@@ -100,21 +100,8 @@ class Api(
     suspend fun me(): Me = call("GET", "me").toMe()
 
     // ---- cashier shift
-    suspend fun setConsent(granted: Boolean): Me = call("POST", "location/consent", JSONObject().put("granted", granted)).toMe()
-
-    suspend fun clockIn(lat: Double, lng: Double, accuracy: Float, recordedAt: Long): Me =
-        call("POST", "shift/clock-in", JSONObject().put("latitude", lat).put("longitude", lng)
-            .put("accuracy", accuracy.toDouble()).put("recorded_at_ms", recordedAt).put("mock", false)).toMe()
-
-    suspend fun saveWorkplace(name: String, lat: String, lng: String, radius: String): Me =
-        call("POST", "settings/workplace", JSONObject().put("name", name).put("latitude", lat)
-            .put("longitude", lng).put("radius_m", radius)).toMe()
-
-    suspend fun clockOut(lat: Double?, lng: Double?): Me {
-        val body = JSONObject()
-        if (lat != null && lng != null) body.put("latitude", lat).put("longitude", lng)
-        return call("POST", "shift/clock-out", body).toMe()
-    }
+    suspend fun clockIn(): Me = call("POST", "shift/clock-in", JSONObject()).toMe()
+    suspend fun clockOut(): Me = call("POST", "shift/clock-out", JSONObject()).toMe()
 
     /** Returns (accepted, rejected). */
     suspend fun uploadPoints(points: List<JSONObject>): Pair<Int, Int> {

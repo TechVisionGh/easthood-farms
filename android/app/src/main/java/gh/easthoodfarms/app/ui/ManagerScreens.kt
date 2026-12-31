@@ -79,7 +79,7 @@ fun StaffListScreen(vm: AppViewModel) {
             }
         }
         BigButton("Refresh overview", secondary = true, enabled = !vm.busy) { vm.loadHome() }
-        if (!isCeo) MyShiftSection(vm) else WorkplaceSettings(vm)
+        if (!isCeo) MyShiftSection(vm)
         Section("Farm operations") {
             if (isCeo) {
                 BigButton("Stock: approve and load") { vm.go(Screen.Stock) }
@@ -113,16 +113,14 @@ fun StaffListScreen(vm: AppViewModel) {
         vm.staff.forEach { r ->
             val isMgr = r.role == "MANAGER"
             val who = if (isMgr) "Manager ${r.name}" else r.name
-            val summary = "$who. ${if (r.onShift) "On shift" else "Off shift"}. ${r.state}." +
-                (if (isMgr) "" else " KYC ${kycLabel(r.kycStatus)}.") + " Last event ${prettyTime(r.lastEventAt)}."
+            val summary = "$who. ${if (r.onShift) "On shift" else "Off shift"}. " +
+                (if (isMgr) "" else " KYC ${kycLabel(r.kycStatus)}.")
             Card(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { vm.go(Screen.StaffDetailScreen(r.id)) }
                 .semantics { contentDescription = "$summary Double tap to open." }) {
                 Column(Modifier.padding(12.dp)) {
                     Text(who, fontWeight = FontWeight.Bold)
                     Text(if (r.onShift) "On shift since ${prettyTime(r.clockInAt)}" else "Off shift")
-                    Text("Location: ${r.state}${if (!r.consent) " (not consented)" else ""}")
                     if (!isMgr) Text("KYC: ${kycLabel(r.kycStatus)}")
-                    Text("Last event: ${prettyTime(r.lastEventAt)}")
                 }
             }
         }
@@ -147,17 +145,8 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
         val row = detail.row
 
         Section("Right now") {
-            Text(row.state, fontWeight = FontWeight.Bold)
+            Text(if (row.onShift) "On shift" else "Off shift", fontWeight = FontWeight.Bold)
             if (row.role != "MANAGER") Text("KYC: ${kycLabel(row.kycStatus)}")
-            val pos = row.lastPosition
-            if (pos != null) {
-                Text("Last known position: ${pos.latitude}, ${pos.longitude} at ${prettyTime(pos.at)}" +
-                    (pos.accuracyM?.let { ", accuracy about ${it.toInt()} m" } ?: ""))
-                BigButton("Open in Maps", secondary = true) {
-                    val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${pos.latitude},${pos.longitude}")
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                }
-            } else Text("No position received yet.")
         }
 
         detail.kyc?.let { kyc ->
@@ -187,25 +176,7 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
             if (detail.shifts.isEmpty()) Text("No shifts yet.")
             detail.shifts.forEach {
                 Text("${prettyTime(it.clockInAt)} to ${if (it.clockOutAt != null) prettyTime(it.clockOutAt) else "still on shift"} (${minutesLabel(it.minutes)})")
-                if (it.latitude != null && it.longitude != null) {
-                    Text("Clock-in location: ${it.latitude}, ${it.longitude}" + (it.accuracy?.let { a -> ", accuracy about ${a.toInt()} m" } ?: ""))
-                    BigButton("Open clock-in location in Google Maps", secondary = true) {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${it.latitude},${it.longitude}")))
-                    }
-                }
             }
-        }
-
-        Section("Location events (latest 100)") {
-            if (detail.events.isEmpty()) Text("No location events yet.")
-            detail.events.take(100).forEach {
-                val where = if (it.latitude != null) " ${it.latitude}, ${it.longitude}" else ""
-                Text("${prettyTime(it.at)}: ${eventLabel(it.kind)}$where")
-            }
-            Text(
-                "Gaps mean the phone was not sending: the app closed, no signal, battery saver, or location off. " +
-                    "A gap alone does not prove the person was away."
-            )
         }
 
         photo?.let { shown ->
@@ -227,37 +198,3 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
     }
 }
 
-@Composable
-private fun WorkplaceSettings(vm: AppViewModel) {
-    val site = vm.me?.policy?.workplace
-    val ctx = LocalContext.current
-    var name by rememberSaveable(site?.name) { mutableStateOf(site?.name ?: "") }
-    var lat by rememberSaveable(site?.latitude) { mutableStateOf(site?.latitude ?: "") }
-    var lng by rememberSaveable(site?.longitude) { mutableStateOf(site?.longitude ?: "") }
-    var radius by rememberSaveable(site?.radius) { mutableStateOf(site?.radius?.toString() ?: "100") }
-    val pick = { vm.pickWorkplaceHere { a, b -> lat = a; lng = b } }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-        if (hasLocationPermission(ctx)) pick()
-        else vm.say("Location permission was not allowed. Open Android settings, choose Apps, Eastward Farms, Permissions, and allow precise Location.")
-    }
-    Section("Workplace clock-in") {
-        Text(if (site == null) "Not set yet, so nobody can clock in. Stand at the centre of the farm and use your current location." else "Clock-in is allowed only within ${site.radius} metres of ${site.name}.")
-        Text("Staff can clock in only when their phone or computer shows they are inside this area. Simulated locations are refused.")
-        Field("Workplace name", name, { name = it })
-        BigButton("Use my current location", enabled = !vm.busy) {
-            if (hasLocationPermission(ctx)) pick()
-            else askPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }
-        Field("Workplace latitude", lat, { lat = it })
-        Field("Workplace longitude", lng, { lng = it })
-        if (lat.isNotBlank() && lng.isNotBlank()) {
-            BigButton("Check the workplace on Google Maps", enabled = true) {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${lat.trim()},${lng.trim()}")))
-            }
-        }
-        Field("Allowed distance from the centre, in metres (25 to 2000)", radius, { radius = it })
-        BigButton("Save workplace and enforce clock-in", enabled = !vm.busy && name.isNotBlank() && lat.isNotBlank() && lng.isNotBlank() && radius.isNotBlank()) {
-            vm.saveWorkplace(name, lat, lng, radius)
-        }
-    }
-}

@@ -26,7 +26,7 @@ t("a cashier who is not ready cannot sell", async () => {
   await sql`update farm.kyc_profiles set status = 'APPROVED' where employee_id = ${cashier.id}`;
 
   await sql`update farm.location_consents set granted = false where employee_id = ${cashier.id}`;
-  assert.match((await api("POST", "sales", { token: cashier.token, json: body })).body.error, /Location/);
+  assert.equal((await api("POST", "sales", { token: cashier.token, json: body })).status, 201, "GPS consent is no longer required for sales");
 });
 
 t("sale totals are exact, prices come from the CEO list, bad items are refused", async () => {

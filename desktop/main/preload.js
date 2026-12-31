@@ -8,7 +8,6 @@ contextBridge.exposeInMainWorld("ef", {
   login: invoke("login"),
   logout: invoke("logout"),
   clockIn: invoke("clock-in"),
-  pickWorkplace: invoke("pick-workplace"),
   clockOut: invoke("clock-out"),
   submitKyc: invoke("submit-kyc"),
   image: invoke("image"),
