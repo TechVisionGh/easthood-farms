@@ -81,6 +81,15 @@ const CASHIER: Role[] = ["CASHIER"];
 const SHIFT_ROLES: Role[] = ["CASHIER", "MANAGER"];
 const MANAGERS: Role[] = ["MANAGER", "CEO"];
 const CEO_ONLY: Role[] = ["CEO"];
+/** What the approval did to stock, in plain words for the CEO. */
+function eggStockMessage(stock: { added: Row[]; missing: string[] }): string {
+  const added = (stock?.added || []).map((a) => `${String(a.quantity).replace(/\.00$/, "")} ${a.unit} of ${a.product}`);
+  const missing = (stock?.missing || []).map((m) => `${m} eggs`);
+  return [
+    added.length ? `Approved. Added to stock: ${added.join(", ")}.` : "Approved.",
+    missing.length ? `No egg product is set up for ${missing.join(" and ")}, so those eggs were not added to stock. Add one under Products and prices, then load them by hand.` : "",
+  ].filter(Boolean).join(" ");
+}
 const ANY: Role[] = [];
 
 async function readJson(req: Request): Promise<Row> {
@@ -736,8 +745,9 @@ route("POST", "products/:id", CEO_ONLY, async ({ sql, user, ctx, params, body })
 route("GET", "stock/requests", MANAGERS, async ({ sql, user }) =>
   json({ requests: await listRequests(sql, user) }));
 
-/** Managers ask. The CEO's own entries are approved straight away. */
-route("POST", "stock/requests", MANAGERS, async ({ sql, user, ctx, body }) => {
+/** Only the CEO records stock by hand. The production manager's eggs reach stock through the daily flock
+ *  record once the CEO approves it (_shared/stock.ts eggsIntoStock), so the eggs are typed once. */
+route("POST", "stock/requests", CEO_ONLY, async ({ sql, user, ctx, body }) => {
   const id = await submitRequest(sql, user, await body(), ctx);
   return json({
     id,
@@ -778,8 +788,8 @@ route("POST", "flocks/record", MANAGERS, async ({ sql, user, ctx, body }) => {
 });
 route("GET", "flocks/requests", MANAGERS, async ({ sql, user }) => json({ requests: await listFlockRequests(sql, user) }));
 route("POST", "flocks/requests/:id/approve", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
-  await approveFlockRequest(sql, user, Number(params[0]), await body(), ctx);
-  return json({ ok: true });
+  const stock = await approveFlockRequest(sql, user, Number(params[0]), await body(), ctx);
+  return json({ ok: true, stock, message: eggStockMessage(stock) });
 });
 route("POST", "flocks/requests/:id/withdraw", MANAGERS, async ({ sql, user, ctx, params, body }) => {
   const b = await body();
@@ -820,7 +830,7 @@ route("POST", "flocks/:id", CEO_ONLY, async ({ sql, user, ctx, params, body }) =
 route("GET", "stock/daily", MANAGERS, async ({ req, sql }) =>
   json({ products: await dailyStock(sql, new URL(req.url).searchParams.get("date")) }));
 
-route("POST", "stock/production", MANAGERS, async ({ sql, user, ctx, body }) => {
+route("POST", "stock/production", CEO_ONLY, async ({ sql, user, ctx, body }) => {
   const n = await submitProduction(sql, user, await body(), ctx);
   return json({
     count: n,

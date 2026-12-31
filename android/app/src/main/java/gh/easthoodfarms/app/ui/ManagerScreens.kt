@@ -77,8 +77,15 @@ fun StaffListScreen(vm: AppViewModel) {
         BigButton("Refresh overview", secondary = true, enabled = !vm.busy) { vm.loadHome() }
         if (!isCeo) MyShiftSection(vm) else WorkplaceSettings(vm)
         Section("Farm operations") {
-            BigButton(if (isCeo) "Stock: approve and load" else "Stock: record and view") { vm.go(Screen.Stock) }
-            BigButton(if (isCeo) "Birds: flocks and daily counts" else "Birds: daily count and deaths", secondary = true) { vm.go(Screen.Flocks) }
+            if (isCeo) {
+                BigButton("Stock: approve and load") { vm.go(Screen.Stock) }
+                BigButton("Birds: flocks and daily records", secondary = true) { vm.go(Screen.Flocks) }
+            } else {
+                // One daily record: eggs, deaths and birds. Once the CEO approves it, the eggs go into stock.
+                BigButton("Daily record: eggs, deaths and birds") { vm.go(Screen.RecordFlocks) }
+                BigButton("Birds: flocks and records sent", secondary = true) { vm.go(Screen.Flocks) }
+                BigButton("Stock: view", secondary = true) { vm.go(Screen.Stock) }
+            }
             BigButton("Download reports", secondary = true) { vm.go(Screen.Reports) }
         }
         Section("Finance and sales") {

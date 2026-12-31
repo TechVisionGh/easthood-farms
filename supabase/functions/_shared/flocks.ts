@@ -5,7 +5,7 @@ import { audit, type Ctx } from "./audit.ts";
 import type { Row, Sql } from "./db.ts";
 import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.ts";
 import { fmt, parseCents } from "./money.ts";
-import { entryDate } from "./stock.ts";
+import { eggsIntoStock, entryDate } from "./stock.ts";
 import { getFlockPrices } from "./settings.ts";
 
 const MAX_BIRDS = 5_000_000;
@@ -410,13 +410,13 @@ export async function submitFlockRecord(q: Sql, user: { id: number; role: string
   return ids.length;
 }
 
-export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: number, b: Row, ctx: Ctx): Promise<void> {
-  await q.begin(async (tx) => {
+export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: number, b: Row, ctx: Ctx): Promise<{ added: Row[]; missing: string[] }> {
+  return await q.begin(async (tx) => {
     const t = tx as unknown as Sql;
     const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
     if (!r) throw new NotFound();
     if (r.status !== "PENDING") throw new RuleError("That record has already been decided.");
-    const [flock] = await t`select id from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
+    const [flock] = await t`select id, name from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
     if (!flock) throw new NotFound();
     const pick = (k: string, what: string) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
     const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
@@ -449,7 +449,9 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
       targetType: "FlockRequest", targetId: id,
       detail: { asked: { deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: r.eggs }, approved: { deaths, culled, sold, added, eggs: fmt(eggs), large: fmt(gl), medium: fmt(gm), small: fmt(gs), cracked: fmt(gc) } }, ctx,
     });
-  });
+    // The approved eggs go into stock in the same step, so the daily record is the only place eggs are typed.
+    return await eggsIntoStock(t, { ...r, flock_name: flock.name }, { gl, gm, gs }, ceo.id, ctx);
+  }) as { added: Row[]; missing: string[] };
 }
 
 export async function rejectFlockRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx, ownOnly = false): Promise<void> {

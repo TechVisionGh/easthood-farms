@@ -646,9 +646,10 @@ function Stock() {
   const waiting = vm.stockRequests.filter((r) => r.status === "PENDING");
   const history = vm.stockRequests.filter((r) => r.status !== "PENDING");
   return html`<${Page} title="Stock">
-    <p>${vm.isCeo ? "Stock only becomes sellable after you approve it. Managers can record what arrived or was lost, but cannot add to what cashiers sell."
-      : "Record stock here and send it to the CEO. It cannot be sold until the CEO approves it."}</p>
-    <${Actions}><${Btn} onClick=${() => V.go("RecordStock")}>${vm.isCeo ? "Daily record: load stock" : "Daily record: opening, collected, broken"}<//><//>
+    <p>${vm.isCeo ? "Eggs come into stock when you approve the production manager's daily record. You can also load stock yourself with Daily record: load stock, and it counts at once."
+      : "Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added here by themselves."}</p>
+    <${Actions}>${vm.isCeo ? html`<${Btn} onClick=${() => V.go("RecordStock")}>Daily record: load stock<//>`
+      : html`<${Btn} onClick=${() => V.go("RecordFlocks")}>Daily record: eggs, deaths and birds<//>`}<//>
     <${Grid}><${StockAlerts} />
       <${Section} title="In stock now">
         ${vm.products.length === 0 && free() && html`<p>${vm.isCeo ? "No products yet. Open Products and prices to add them." : "No products yet. The CEO adds them."}</p>`}
@@ -676,6 +677,13 @@ function StockRequest({ r }) {
 }
 
 function RecordStock() {
+  // Managers no longer record stock by hand: the daily record is the one place eggs are entered.
+  if (!vm.isCeo) return html`<${Page} title="Stock">
+    <p>Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added to stock by themselves.</p>
+    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>Daily record: eggs, deaths and birds<//><//><//>`;
+  return html`<${CeoStockRecord} />`;
+}
+function CeoStockRecord() {
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
   const [got, setGot] = useState({});
@@ -892,8 +900,8 @@ function Flocks() {
   const live = vm.flocks.filter((f) => f.active);
   return html`<${Page} title="Birds">
     <p>${vm.isCeo ? "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
-      : "Record deaths, culled and sold birds and eggs collected each day. The CEO approves it before the bird count changes."}</p>
-    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily bird record" : "Daily bird record: send to the CEO"}<//><//>
+      : "Record the eggs collected and the deaths, culled and sold birds each day. Once the CEO approves it, the bird count changes and the eggs go into stock."}</p>
+    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily record: eggs, deaths and birds" : "Daily record: send to the CEO"}<//><//>
     <${MetricTiles} items=${[
       {label:"Bird population",value:vm.flocks.length || free() ? live.reduce((n,f) => n + Number(f.birds), 0) : "Loading", detail:"Total live birds: " + live.reduce((n,f) => n + Number(f.birds), 0)},
       {label:"Active flocks",value:live.length},
@@ -943,6 +951,7 @@ function FlockRequest({ r }) {
         <${Field} label="Small eggs you confirm" mode="numeric" ...${bind("eggs_small")} />
         <${Field} label="Cracked eggs you confirm" mode="numeric" ...${bind("eggs_cracked")} />
       ` : html`<${Field} label="Eggs collected you confirm" mode="numeric" ...${bind("eggs")} />`}
+      <p>Approving adds the large, medium and small eggs to stock. Cracked eggs are not added.</p>
       <${Btn} enabled=${free()} onClick=${approve}>Approve record for ${r.flock}<//>
       <${Field} label="Reason, if you reject" value=${reason} onInput=${setReason} />
       <${Btn} secondary enabled=${free() && reason.trim()} onClick=${() => V.rejectFlock(r.id, reason)}>Reject record for ${r.flock}<//>`}<//>`;
@@ -969,9 +978,9 @@ function RecordFlocks() {
   const nonblank = (id, k) => of(id, k).trim() !== "";
   const valid = shownFlocks.every(f => numericKeys.every(k => !nonblank(f.id, k) || /^\d+$/.test(of(f.id, k).trim())));
   const filled = shownFlocks.filter(f => numericKeys.some(k => nonblank(f.id, k)));
-  return html`<${Page} title="Daily bird record">
-    <p>${vm.isCeo ? "Your entries take effect straight away. Record each flock's birds and eggs separately below."
-      : "Enter what happened on each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade; the count only changes after the CEO approves."}</p>
+  return html`<${Page} title="Daily record">
+    <p>${vm.isCeo ? "Your entries take effect straight away, and the eggs go into stock. Record each flock's birds and eggs separately below."
+      : "Enter the eggs collected and what happened to each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade. Once the CEO approves, the bird count changes and the eggs go into stock."}</p>
     <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${(d) => { dateRef.current = d; setDate(d); setV({}); setNote(""); selectFlock(0); if (isDate(d)) V.loadFlockDay(d); }} /></div>
     ${!dayLoaded && free() && isDate(date) && html`<p>Flock records have not loaded for this date.</p><${Btn} secondary onClick=${() => V.loadFlockDay(date)}>Reload flocks<//>`}
     ${dayLoaded && datedFlocks.length === 0 && free() && html`<p>No flocks are available for this date. Ask your General Manager to add flocks.</p>`}

@@ -109,7 +109,7 @@ t("expenses: managers record, the CEO voids with a reason, nothing is deleted", 
   assert.equal(n.n, 2);
 });
 
-t("the daily record fills in the opening balance by itself and open size fields become requests", async () => {
+t("the CEO's daily stock record fills in the opening balance by itself and counts at once", async () => {
   const ceo = await makePerson("CEO");
   const mgr = await makePerson("MANAGER");
   const small = (await api("POST", "products", { token: ceo.token, json: { name: "Small", unit: "crate", price: "40" } })).body.id;
@@ -117,32 +117,27 @@ t("the daily record fills in the opening balance by itself and open size fields 
   const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
   // Yesterday: 2,000 small received and approved.
-  const y = await api("POST", "stock/production", { token: mgr.token, json: { date: day(1), lines: [{ product_id: small, received: "2000" }, { product_id: large, received: "" }] } });
+  const y = await api("POST", "stock/production", { token: ceo.token, json: { date: day(1), lines: [{ product_id: small, received: "2000" }, { product_id: large, received: "" }] } });
   assert.equal(y.status, 201);
   assert.equal(y.body.count, 1);
-  for (const r of (await api("GET", "stock/requests", { token: ceo.token })).body.requests) await api("POST", `stock/requests/${r.id}/approve`, { token: ceo.token, json: {} });
 
   // Today the opening is already there; the manager only types what happened today.
   const view = (await api("GET", `stock/daily?date=${day(0)}`, { token: mgr.token })).body.products;
   assert.equal(view.find((p: any) => p.name === "Small").opening, "2000.00");
   assert.equal(view.find((p: any) => p.name === "Large").opening, "0.00");
-  const t1 = await api("POST", "stock/production", { token: mgr.token, json: { date: day(0), note: "Morning", lines: [
+  const t1 = await api("POST", "stock/production", { token: ceo.token, json: { date: day(0), note: "Morning", lines: [
     { product_id: small, received: "300", written_off: "12" }, { product_id: large, received: "150" } ] } });
   assert.equal(t1.body.count, 3);
-  const waiting = (await api("GET", `stock/daily?date=${day(0)}`, { token: mgr.token })).body.products.find((p: any) => p.name === "Small");
-  assert.equal(waiting.waiting_received, "300.00");
-  assert.equal(waiting.closing, "2000.00"); // not counted until approved
-  for (const r of (await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter((x: any) => x.status === "PENDING")) {
-    await api("POST", `stock/requests/${r.id}/approve`, { token: ceo.token, json: {} });
-  }
+  // The CEO's own record counts at once: nothing waits.
+  assert.equal((await api("GET", "stock/requests", { token: ceo.token })).body.requests.filter((x: any) => x.status === "PENDING").length, 0);
   const done = (await api("GET", `stock/daily?date=${day(0)}`, { token: mgr.token })).body.products.find((p: any) => p.name === "Small");
   assert.deepEqual([done.opening, done.received, done.written_off, done.closing], ["2000.00", "300.00", "12.00", "2288.00"]);
   // Tomorrow's opening is today's closing.
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const next = (await api("GET", `stock/daily?date=${tomorrow}`, { token: mgr.token })).body.products.find((p: any) => p.name === "Small");
   assert.equal(next.opening, "2288.00");
-  assert.equal((await api("POST", "stock/production", { token: mgr.token, json: { date: tomorrow, lines: [{ product_id: small, received: "1" }] } })).status, 400);
-  assert.equal((await api("POST", "stock/production", { token: mgr.token, json: { lines: [{ product_id: small, received: "" }] } })).status, 400);
+  assert.equal((await api("POST", "stock/production", { token: ceo.token, json: { date: tomorrow, lines: [{ product_id: small, received: "1" }] } })).status, 400);
+  assert.equal((await api("POST", "stock/production", { token: ceo.token, json: { lines: [{ product_id: small, received: "" }] } })).status, 400);
 });
 
 t("reports: credit owed, expenses, summary balance and daily sheet", async () => {

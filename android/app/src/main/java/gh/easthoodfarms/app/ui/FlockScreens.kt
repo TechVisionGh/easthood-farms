@@ -44,9 +44,9 @@ fun FlocksScreen(vm: AppViewModel) {
     ScreenScaffold("Birds", vm) {
         Text(
             if (isCeo) "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
-            else "Record deaths, culled and sold birds and eggs collected each day. The CEO approves it before the bird count changes.",
+            else "Record the eggs collected and the deaths, culled and sold birds each day. Once the CEO approves it, the bird count changes and the eggs go into stock.",
         )
-        BigButton(if (isCeo) "Daily bird record" else "Daily bird record: send to the CEO") { vm.go(Screen.RecordFlocks) }
+        BigButton(if (isCeo) "Daily record: eggs, deaths and birds" else "Daily record: send to the CEO") { vm.go(Screen.RecordFlocks) }
         if (isCeo) BigButton("Set egg & bird prices (for profit)", secondary = true) { vm.go(Screen.FlockPricesScreen) }
 
         Section("Birds on the farm now") {
@@ -145,6 +145,7 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
                     Field("Small eggs you confirm", small, { small = it }, KeyboardType.Number)
                     Field("Cracked eggs you confirm", cracked, { cracked = it }, KeyboardType.Number)
                 } else Field("Eggs collected you confirm", eggs, { eggs = it }, KeyboardType.Number)
+                Text("Approving adds the large, medium and small eggs to stock. Cracked eggs are not added.")
                 BigButton("Approve record for ${r.flock}", enabled = !vm.busy) {
                     val b = JSONObject()
                     if (deaths.isNotBlank()) b.put("deaths", deaths.trim())
@@ -199,10 +200,10 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     val anything = shownFlocks.any { hasEntry(it.id) }
     val valid = shownFlocks.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
 
-    ScreenScaffold("Daily bird record", vm) {
+    ScreenScaffold("Daily record", vm) {
         Text(
-            if (isCeo) "Your entries take effect straight away."
-            else "Enter what happened on the day. The opening number of birds fills in by itself from the day before. The count only changes after the CEO approves.",
+            if (isCeo) "Your entries take effect straight away, and the eggs go into stock."
+            else "Enter the eggs collected and what happened to the birds on the day. The opening number of birds fills in by itself. Once the CEO approves, the bird count changes and the eggs go into stock.",
         )
         Field("Date (year-month-day)", date, { date = it }, KeyboardType.Ascii)
         if (vm.flockDayDate != date && !vm.busy && runCatching { java.time.LocalDate.parse(date) }.isSuccess) {

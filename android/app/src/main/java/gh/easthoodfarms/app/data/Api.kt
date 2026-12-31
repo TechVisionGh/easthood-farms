@@ -397,7 +397,8 @@ class Api(
         return call("POST", "flocks/record", JSONObject().put("date", date).put("note", note).put("lines", arr)).optString("message", "Saved.")
     }
 
-    suspend fun approveFlockRequest(id: Long, changes: JSONObject) { call("POST", "flocks/requests/$id/approve", changes) }
+    /** Approves a daily record. The backend also puts the approved eggs into stock and says what it added. */
+    suspend fun approveFlockRequest(id: Long, changes: JSONObject): String = call("POST", "flocks/requests/$id/approve", changes).optString("message", "")
     suspend fun withdrawFlock(id: Long, note: String) { call("POST", "flocks/requests/$id/withdraw", JSONObject().put("note", note)) }
     suspend fun rejectFlockRequest(id: Long, note: String) { call("POST", "flocks/requests/$id/reject", JSONObject().put("note", note)) }
 

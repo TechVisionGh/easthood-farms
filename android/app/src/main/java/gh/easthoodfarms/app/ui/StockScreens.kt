@@ -40,12 +40,13 @@ fun StockScreen(vm: AppViewModel) {
     ScreenScaffold("Stock", vm) {
         Text(
             if (isCeo) {
-                "Stock only becomes sellable after you approve it. Managers can record what arrived or was lost, but cannot add to what cashiers sell."
+                "Eggs come into stock when you approve the production manager's daily record. You can also load stock yourself with Daily record: load stock, and it counts at once."
             } else {
-                "Record stock here and send it to the CEO. It cannot be sold until the CEO approves it."
+                "Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added here by themselves."
             },
         )
-        BigButton(if (isCeo) "Daily record: load stock" else "Daily record: opening, collected, broken") { vm.go(Screen.RecordStock) }
+        if (isCeo) BigButton("Daily record: load stock") { vm.go(Screen.RecordStock) }
+        else BigButton("Daily record: eggs, deaths and birds") { vm.go(Screen.RecordFlocks) }
 
         Section("In stock now") {
             if (vm.products.isEmpty() && !vm.busy) {
@@ -120,6 +121,14 @@ fun RecordStockScreen(vm: AppViewModel) {
     fun two(v: java.math.BigDecimal) = v.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
     val anything = vm.daily.any { n(got[it.id]).signum() > 0 || n(lost[it.id]).signum() > 0 }
 
+    if (!isCeo) {
+        // Managers no longer record stock by hand: the daily record is the one place eggs are entered.
+        ScreenScaffold("Stock", vm) {
+            Text("Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added to stock by themselves.")
+            BigButton("Daily record: eggs, deaths and birds") { vm.go(Screen.RecordFlocks) }
+        }
+        return
+    }
     ScreenScaffold("Daily record", vm) {
         Text(
             if (isCeo) "Your entries take effect straight away."

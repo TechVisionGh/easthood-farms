@@ -17,63 +17,60 @@ async function setup() {
 const sellOne = (token: string, product_id: number, quantity = "1") =>
   api("POST", "sales", { token, json: { items: [{ product_id, quantity }] } });
 
-t("a manager's stock record changes nothing until the CEO approves it", async () => {
+t("an old pending manager stock request still changes nothing until the CEO approves it", async () => {
   const { ceo, cashier, manager, product } = await setup();
-  const r = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "RECEIVE", quantity: "20", note: "Morning collection" } });
-  assert.equal(r.status, 201);
-  assert.match(r.body.message, /CEO approves/);
-
-  // Nothing to sell yet: the cashier does not even see the product, and a direct sale is refused.
+  // Requests sent before the change still wait for the CEO.
+  const [r] = await sql`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by)
+    values (${product}, 'RECEIVE', 20, 'Morning collection', ${manager.id}) returning id`;
   assert.deepEqual((await api("GET", "products", { token: cashier.token })).body.products, []);
   assert.equal((await sellOne(cashier.token, product)).status, 409);
 
-  const approve = await api("POST", `stock/requests/${r.body.id}/approve`, { token: ceo.token, json: {} });
-  assert.equal(approve.status, 200);
-  const list = (await api("GET", "products", { token: cashier.token })).body.products;
-  assert.equal(list[0].available, "20.00");
+  for (const tok of [manager.token, cashier.token]) {
+    assert.equal((await api("POST", `stock/requests/${r.id}/approve`, { token: tok, json: {} })).status, 403);
+    assert.equal((await api("POST", `stock/requests/${r.id}/reject`, { token: tok, json: { note: "x" } })).status, 403);
+  }
+  assert.equal((await api("POST", `stock/requests/${r.id}/approve`, { token: ceo.token, json: { quantity: "18" } })).status, 200);
+  assert.equal((await api("POST", `stock/requests/${r.id}/approve`, { token: ceo.token, json: {} })).status, 409);
+  assert.equal((await api("GET", "products", { token: cashier.token })).body.products[0].available, "18.00");
   assert.equal((await sellOne(cashier.token, product, "2")).status, 201);
-  assert.equal((await api("GET", "products", { token: manager.token })).body.products[0].available, "18.00");
+  assert.equal((await api("GET", "products", { token: manager.token })).body.products[0].available, "16.00");
 });
 
-t("only the CEO can approve, reject, or change prices", async () => {
+t("only the CEO records stock or changes prices; the manager's eggs come from the daily record", async () => {
   const { manager, cashier, product, ceo } = await setup();
-  const r = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "RECEIVE", quantity: "5" } });
   for (const tok of [manager.token, cashier.token]) {
-    assert.equal((await api("POST", `stock/requests/${r.body.id}/approve`, { token: tok, json: {} })).status, 403);
-    assert.equal((await api("POST", `stock/requests/${r.body.id}/reject`, { token: tok, json: { note: "x" } })).status, 403);
+    assert.equal((await api("POST", "stock/requests", { token: tok, json: { product_id: product, kind: "RECEIVE", quantity: "5" } })).status, 403);
+    assert.equal((await api("POST", "stock/production", { token: tok, json: { lines: [{ product_id: product, received: "5" }] } })).status, 403);
     assert.equal((await api("POST", `products/${product}`, { token: tok, json: { price: "1" } })).status, 403);
     assert.equal((await api("POST", "products", { token: tok, json: { name: "Free", unit: "bag", price: "1" } })).status, 403);
   }
-  assert.equal((await api("POST", "stock/requests", { token: cashier.token, json: { product_id: product, kind: "RECEIVE", quantity: "5" } })).status, 403);
-  // Still nothing on hand.
   const [n] = await sql`select count(*)::int as n from farm.stock_movements`;
   assert.equal(n.n, 0);
   assert.equal((await api("POST", `products/${product}`, { token: ceo.token, json: { price: "65" } })).status, 200);
 });
 
-t("the CEO can approve a different counted quantity, or reject with a reason", async () => {
+t("the CEO's own stock record counts at once, and a rejected old request adds nothing", async () => {
   const { ceo, manager, product } = await setup();
-  const a = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "RECEIVE", quantity: "30" } });
-  await api("POST", `stock/requests/${a.body.id}/approve`, { token: ceo.token, json: { quantity: "28" } });
+  const a = await api("POST", "stock/requests", { token: ceo.token, json: { product_id: product, kind: "RECEIVE", quantity: "28" } });
+  assert.equal(a.status, 201);
   assert.equal((await api("GET", "products", { token: ceo.token })).body.products[0].available, "28.00");
 
-  const b = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "RECEIVE", quantity: "50" } });
-  assert.equal((await api("POST", `stock/requests/${b.body.id}/reject`, { token: ceo.token, json: {} })).status, 400);
-  assert.equal((await api("POST", `stock/requests/${b.body.id}/reject`, { token: ceo.token, json: { note: "Count again" } })).status, 200);
-  assert.equal((await api("POST", `stock/requests/${b.body.id}/approve`, { token: ceo.token, json: {} })).status, 409);
+  const [b] = await sql`insert into farm.stock_requests (product_id, kind, quantity, submitted_by)
+    values (${product}, 'RECEIVE', 50, ${manager.id}) returning id`;
+  assert.equal((await api("POST", `stock/requests/${b.id}/reject`, { token: ceo.token, json: {} })).status, 400);
+  assert.equal((await api("POST", `stock/requests/${b.id}/reject`, { token: ceo.token, json: { note: "Count again" } })).status, 200);
+  assert.equal((await api("POST", `stock/requests/${b.id}/approve`, { token: ceo.token, json: {} })).status, 409);
   assert.equal((await api("GET", "products", { token: ceo.token })).body.products[0].available, "28.00");
   const mine = (await api("GET", "stock/requests", { token: manager.token })).body.requests;
-  assert.equal(mine.find((r: any) => r.id === b.body.id).decision_note, "Count again");
+  assert.equal(mine.find((r: any) => r.id === b.id).decision_note, "Count again");
 });
 
-t("write offs need a reason, cannot exceed stock, and reduce it once approved", async () => {
-  const { ceo, manager, product } = await setup();
+t("write offs need a reason and cannot exceed stock", async () => {
+  const { ceo, product } = await setup();
   await api("POST", "stock/requests", { token: ceo.token, json: { product_id: product, kind: "RECEIVE", quantity: "10" } }); // CEO entry: instant
-  assert.equal((await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "2" } })).status, 400);
-  const w = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "2", note: "Broken in transit" } });
-  const tooMany = await api("POST", "stock/requests", { token: manager.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "50", note: "Lost" } });
-  assert.equal((await api("POST", `stock/requests/${tooMany.body.id}/approve`, { token: ceo.token, json: {} })).status, 409);
-  assert.equal((await api("POST", `stock/requests/${w.body.id}/approve`, { token: ceo.token, json: {} })).status, 200);
+  assert.equal((await api("POST", "stock/requests", { token: ceo.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "2" } })).status, 400);
+  assert.equal((await api("POST", "stock/requests", { token: ceo.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "50", note: "Lost" } })).status, 409);
+  assert.equal((await api("POST", "stock/requests", { token: ceo.token, json: { product_id: product, kind: "WRITE_OFF", quantity: "2", note: "Broken in transit" } })).status, 201);
   assert.equal((await api("GET", "products", { token: ceo.token })).body.products[0].available, "8.00");
 });
 

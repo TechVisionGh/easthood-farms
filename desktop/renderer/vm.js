@@ -490,9 +490,10 @@ export const submitFlockRecord = (date, note, lines) => guarded(async () => {
   say(r.message);
 });
 export const approveFlock = (id, changes) => guarded(async () => {
-  await post(`flocks/requests/${id}/approve`, changes);
+  const r = await post(`flocks/requests/${id}/approve`, changes);
   await flocks();
-  say("Approved. The bird count is updated.");
+  // The approved eggs go into stock; the backend says what it added.
+  say(`The bird count is updated. ${r?.message || "Approved."}`);
 });
 export const withdrawFlock = (id, note) => guarded(async () => {
   await post(`flocks/requests/${id}/withdraw`, { note: note.trim() });

@@ -195,3 +195,41 @@ t("flock insights: permissions, weekly metrics, traceability resolution and vacc
   r=await api("GET",route+"/insights",{token:ceo.token});
   assert.equal(r.body.current.forecast_eggs,null);
 });
+
+t("the production manager records the day's eggs once; when the CEO approves, the eggs go into stock", async () => {
+  const { manager, ceo, flockId } = await setup();
+  const mk = async (name: string, unit: string) => (await api("POST", "products", { token: ceo.token, json: { name, unit, price: "60" } })).body.id as number;
+  const large = await mk("Eggs, Large", "crate"), medium = await mk("Eggs, Medium", "tray"), small = await mk("Eggs, Small", "piece"), xl = await mk("Eggs, Extra large", "crate");
+  const date = day(1);
+  const rec = await api("POST", "flocks/record", { token: manager.token, json: { date, lines: [{ flock_id: flockId, deaths: "1", eggs_large: "45", eggs_medium: "60", eggs_small: "10", eggs_cracked: "5" }] } });
+  assert.equal(rec.status, 201, JSON.stringify(rec.body));
+  const available = async (id: number) => (await api("GET", "products", { token: ceo.token })).body.products.find((p: any) => p.id === id).available;
+  assert.equal(await available(large), "0.00");
+  const id = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((x: any) => x.status === "PENDING").id;
+  const ok = await api("POST", `flocks/requests/${id}/approve`, { token: ceo.token, json: {} });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.match(ok.body.message, /Added to stock/);
+  assert.equal(await available(large), "1.50"); // 45 eggs, 30 to a crate
+  assert.equal(await available(medium), "2.00");
+  assert.equal(await available(small), "10.00");
+  assert.equal(await available(xl), "0.00");
+  const [m] = await sql`select effective_date::text as d, note from farm.stock_movements where product_id = ${large}`;
+  assert.equal(m.d, date);
+  assert.match(m.note, /daily record of House 1/);
+  assert.equal((await api("POST", `flocks/requests/${id}/approve`, { token: ceo.token, json: {} })).status, 409);
+  assert.equal(await available(large), "1.50");
+});
+
+t("a rejected egg record adds nothing, and the CEO's own record adds at once", async () => {
+  const { manager, ceo, flockId } = await setup();
+  const large = (await api("POST", "products", { token: ceo.token, json: { name: "Eggs, Large", unit: "crate", price: "60" } })).body.id;
+  await api("POST", "flocks/record", { token: manager.token, json: { date: day(3), lines: [{ flock_id: flockId, eggs_large: "30" }] } });
+  const id = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find((x: any) => x.status === "PENDING").id;
+  assert.equal((await api("POST", `flocks/requests/${id}/reject`, { token: ceo.token, json: { note: "Recount" } })).status, 200);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find((p: any) => p.id === large).available;
+  assert.equal(await available(), "0.00");
+  assert.equal((await api("POST", "flocks/record", { token: ceo.token, json: { date: day(2), lines: [{ flock_id: flockId, eggs_large: "60" }] } })).status, 201);
+  assert.equal(await available(), "2.00");
+  const audits = await sql`select 1 from farm.audit_events where action = 'stock.from_eggs'`;
+  assert.ok(audits.length >= 1);
+});

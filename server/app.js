@@ -47,6 +47,15 @@ const isCeoLike = (role) => role === "CEO" || role === "DEVELOPER";
 const CASHIER = ["CASHIER"];
 const SHIFT_ROLES = ["CASHIER", "MANAGER"];
 const MANAGERS = ["MANAGER", "CEO", "DEVELOPER"];
+/** What the approval did to stock, in plain words for the CEO. */
+export function eggStockMessage(stock) {
+  const added = (stock?.added || []).map((a) => `${a.quantity.replace(/\.00$/, "")} ${a.unit} of ${a.product}`);
+  const missing = (stock?.missing || []).map((m) => `${m} eggs`);
+  return [
+    added.length ? `Approved. Added to stock: ${added.join(", ")}.` : "Approved.",
+    missing.length ? `No egg product is set up for ${missing.join(" and ")}, so those eggs were not added to stock. Add one under Products and prices, then load them by hand.` : "",
+  ].filter(Boolean).join(" ");
+}
 const CEO_PLUS = ["CEO", "DEVELOPER"];
 const CREDIT_PEOPLE = ["CASHIER", "MANAGER", "CEO", "DEVELOPER"];
 const ANY = [];
@@ -723,7 +732,9 @@ export function createApp() {
     res.json({ ok: true });
   });
   route("get", "/stock/requests", MANAGERS, async (req, res) => res.json({ requests: await listRequests(db(), req.user) }));
-  route("post", "/stock/requests", MANAGERS, async (req, res) => {
+  // Only the CEO records stock by hand now. The production manager's eggs reach stock through the daily
+  // flock record once the CEO approves it (lib/stock.js eggsIntoStock), so the eggs are typed once.
+  route("post", "/stock/requests", CEO_PLUS, async (req, res) => {
     const id = await submitRequest(db(), req.user, req.body ?? {}, ctxOf(req));
     res.status(201).json({ id, message: isCeoLike(req.user.role) ? "Stock recorded." : "Sent to the CEO. It cannot be sold until the CEO approves it." });
   });
@@ -750,8 +761,8 @@ export function createApp() {
   });
   route("get", "/flocks/requests", MANAGERS, async (req, res) => res.json({ requests: await listFlockRequests(db(), req.user) }));
   route("post", "/flocks/requests/:id/approve", CEO_PLUS, async (req, res) => {
-    await approveFlockRequest(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
-    res.json({ ok: true });
+    const stock = await approveFlockRequest(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
+    res.json({ ok: true, stock, message: eggStockMessage(stock) });
   });
   route("post", "/flocks/requests/:id/withdraw", MANAGERS, async (req, res) => {
     await rejectFlockRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req), true);
@@ -790,7 +801,7 @@ export function createApp() {
 
   // ---------------------------------------------------------------- daily stock record
   route("get", "/stock/daily", MANAGERS, async (req, res) => res.json({ products: await dailyStock(db(), req.query.date) }));
-  route("post", "/stock/production", MANAGERS, async (req, res) => {
+  route("post", "/stock/production", CEO_PLUS, async (req, res) => {
     const n = await submitProduction(db(), req.user, req.body ?? {}, ctxOf(req));
     res.status(201).json({ count: n, message: isCeoLike(req.user.role) ? "Daily record saved." : `Daily record sent to the CEO (${n} ${n === 1 ? "entry" : "entries"}). It cannot be sold until the CEO approves it.` });
   });

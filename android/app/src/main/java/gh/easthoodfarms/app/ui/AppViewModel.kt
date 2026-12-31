@@ -901,10 +901,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun approveFlock(id: Long, changes: org.json.JSONObject) = guarded {
-        api.approveFlockRequest(id, changes)
+        val text = api.approveFlockRequest(id, changes)
         flocks = api.flocks()
         flockRequests = api.flockRequests()
-        message = "Approved. The bird count is updated."
+        products = api.products()   // approved eggs go into stock
+        message = "The bird count is updated. " + text.ifBlank { "Approved." }
     }
 
     fun withdrawFlock(id: Long, note: String) = guarded {
