@@ -1,7 +1,6 @@
 package gh.easthoodfarms.app
 
 import android.app.Application
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import gh.easthoodfarms.app.data.Api
 import gh.easthoodfarms.app.data.PointQueue
@@ -41,10 +40,8 @@ class EasthoodFarmsApp : Application() {
             TrackingService.stop(this)
             onSessionEnded()
         })
-        val channel = NotificationChannel(
-            TrackingService.CHANNEL_ID, "Shift location", NotificationManager.IMPORTANCE_LOW,
-        ).apply { description = "Shown while your location is shared during a shift" }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        points.clear()
+        getSystemService(NotificationManager::class.java).deleteNotificationChannel(TrackingService.CHANNEL_ID)
         try {
             Alerts.createChannel(this)
             if (tokens.token != null) Alerts.schedule(this)
