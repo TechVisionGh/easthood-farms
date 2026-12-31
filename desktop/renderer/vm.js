@@ -4,7 +4,7 @@ import { two, amount, today, farmOverview } from "./format.js";
 const EMPTY = {
   me: null, overview: null, sales: [], sale: null, staff: [], staffDetail: null, revealedId: null, team: [], payclaim: null, unmatched: [],
   resetRequests: [], products: [], stockAlerts: [], stockAlertsError: null, stockRequests: [], creditSales: [], creditSummary: null, creditSettings: null, expenses: [],
-  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockRequests: [], flockFeed: null,
+  expenseOptions: null, daily: [], flocks: [], flockDay: [], flockDayDate: null, flockRequests: [], flockFeed: null,
   flockEnvironment: null, flockInsights: null, flockHealth: null, flockWeight: null, flockProfit: null, flockPrices: null, emailStatus: null,
 };
 
@@ -446,7 +446,16 @@ const flocks = async () => {
   set({ flocks: f.flocks, flockRequests: r.requests });
 };
 export const loadFlocks = () => guarded(flocks);
-export const loadFlockDay = (date) => guarded(async () => set({ flockDay: (await get("flocks/daily", { date })).flocks }));
+let flockDayLoad = 0;
+export const loadFlockDay = (date) => {
+  const seq = ++flockDayLoad;
+  const session = vm.me?.user.id;
+  set({ flockDay: [], flockDayDate: null });
+  return guarded(async () => {
+    const { flocks } = await get("flocks/daily", { date });
+    if (seq === flockDayLoad && session === vm.me?.user.id) set({ flockDay: flocks, flockDayDate: date });
+  });
+};
 export const createFlock = (name, breed, birds, placed_date) => guarded(async () => {
   await post("flocks", { name: name.trim(), breed: breed.trim(), birds: birds.trim(), placed_date });
   await flocks();
