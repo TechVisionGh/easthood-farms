@@ -1,5 +1,6 @@
 // KYC, location consent, clock in/out and location pings. Ported to MySQL.
 import { audit } from "./audit.js";
+import { getWorkplace, verifyClockIn } from "./workplace.js";
 import { cfg } from "./config.js";
 import { decryptText, encryptText } from "./crypto.js";
 import { isUniqueViolation, RuleError } from "./errors.js";
@@ -139,7 +140,7 @@ export function coord(value, low, high) {
   return Number(n.toFixed(6));
 }
 
-export async function clockIn(sql, employee, latitude, longitude, ctx) {
+export async function clockIn(sql, employee, latitude, longitude, ctx, evidence = {}) {
   if (employee.role !== "CASHIER" && employee.role !== "MANAGER") throw new RuleError("Only cashiers and managers clock in.");
   const c = cfg();
   if (employee.role === "CASHIER" && c.requireKycApprovedForPos) {
@@ -148,19 +149,21 @@ export async function clockIn(sql, employee, latitude, longitude, ctx) {
   }
   const lat = coord(latitude, -90, 90);
   const lng = coord(longitude, -180, 180);
-  if (c.requireLocationForShift) {
+  const site = await getWorkplace(sql);
+  if (c.requireLocationForShift || site) {
     if (!(await hasConsent(sql, employee.id))) throw new RuleError("Allow location sharing before clocking in.");
     if (lat === null || lng === null) throw new RuleError("Your device location is needed to clock in. Allow it on this device and try again.");
   }
+  const verification = verifyClockIn(site, lat, lng, evidence);
   try {
     await sql.begin(async (tx) => {
       const [session] = await tx`insert into farm.work_sessions (employee_id, clock_in_latitude, clock_in_longitude)
         values (${employee.id}, ${lat}, ${lng}) returning id`;
       if (lat !== null && lng !== null) {
-        await tx`insert into farm.location_pings (employee_id, work_session_id, kind, latitude, longitude, recorded_at, ip_address)
-                 values (${employee.id}, ${session.id}, 'POSITION', ${lat}, ${lng}, now(), ${ctx.ip})`;
+        await tx`insert into farm.location_pings (employee_id, work_session_id, kind, latitude, longitude, accuracy_m, recorded_at, ip_address)
+                 values (${employee.id}, ${session.id}, 'POSITION', ${lat}, ${lng}, ${verification.accuracy}, now(), ${ctx.ip})`;
       }
-      await audit(tx, employee.id, "work.clock_in", { targetType: "WorkSession", targetId: session.id, ctx });
+      await audit(tx, employee.id, "work.clock_in", { targetType: "WorkSession", targetId: session.id, detail: { workplace: site?.name ?? null, distance_m: verification.distance, accuracy_m: verification.accuracy }, ctx });
     });
   } catch (e) {
     if (isUniqueViolation(e)) throw new RuleError("You are already clocked in.");

@@ -75,7 +75,7 @@ fun StaffListScreen(vm: AppViewModel) {
             }
         }
         BigButton("Refresh overview", secondary = true, enabled = !vm.busy) { vm.loadHome() }
-        if (!isCeo) MyShiftSection(vm)
+        if (!isCeo) MyShiftSection(vm) else WorkplaceSettings(vm)
         Section("Farm operations") {
             BigButton(if (isCeo) "Stock: approve and load" else "Stock: record and view") { vm.go(Screen.Stock) }
             BigButton(if (isCeo) "Birds: flocks and daily counts" else "Birds: daily count and deaths", secondary = true) { vm.go(Screen.Flocks) }
@@ -143,7 +143,7 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
                 Text("Last known position: ${pos.latitude}, ${pos.longitude} at ${prettyTime(pos.at)}" +
                     (pos.accuracyM?.let { ", accuracy about ${it.toInt()} m" } ?: ""))
                 BigButton("Open in Maps", secondary = true) {
-                    val uri = Uri.parse("geo:${pos.latitude},${pos.longitude}?q=${pos.latitude},${pos.longitude}(${Uri.encode(row.name)})")
+                    val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${pos.latitude},${pos.longitude}")
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
                 }
             } else Text("No position received yet.")
@@ -176,6 +176,12 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
             if (detail.shifts.isEmpty()) Text("No shifts yet.")
             detail.shifts.forEach {
                 Text("${prettyTime(it.clockInAt)} to ${if (it.clockOutAt != null) prettyTime(it.clockOutAt) else "still on shift"} (${minutesLabel(it.minutes)})")
+                if (it.latitude != null && it.longitude != null) {
+                    Text("Clock-in location: ${it.latitude}, ${it.longitude}" + (it.accuracy?.let { a -> ", accuracy about ${a.toInt()} m" } ?: ""))
+                    BigButton("Open clock-in location in Google Maps", secondary = true) {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${it.latitude},${it.longitude}")))
+                    }
+                }
             }
         }
 
@@ -206,6 +212,26 @@ fun StaffDetailScreen(vm: AppViewModel, id: Long) {
                     } else Text("The photo could not be shown.")
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun WorkplaceSettings(vm: AppViewModel) {
+    val site = vm.me?.policy?.workplace
+    var name by rememberSaveable(site?.name) { mutableStateOf(site?.name ?: "") }
+    var lat by rememberSaveable(site?.latitude) { mutableStateOf(site?.latitude ?: "") }
+    var lng by rememberSaveable(site?.longitude) { mutableStateOf(site?.longitude ?: "") }
+    var radius by rememberSaveable(site?.radius) { mutableStateOf(site?.radius?.toString() ?: "150") }
+    Section("Workplace clock-in") {
+        Text(if (site == null) "Not configured. Set the farm centre and permitted radius to enforce on-site clock-in." else "Verification active at ${site.name}, radius ${site.radius} metres.")
+        Text("Use the coordinates of the farm from Google Maps. Save only after confirming this is the workplace.")
+        Field("Workplace name", name, { name = it })
+        Field("Workplace latitude", lat, { lat = it })
+        Field("Workplace longitude", lng, { lng = it })
+        Field("Allowed radius in metres", radius, { radius = it })
+        BigButton("Save workplace and enforce clock-in", enabled = !vm.busy && name.isNotBlank() && lat.isNotBlank() && lng.isNotBlank() && radius.isNotBlank()) {
+            vm.saveWorkplace(name, lat, lng, radius)
         }
     }
 }

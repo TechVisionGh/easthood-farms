@@ -108,7 +108,7 @@ function CashierHome() {
           : html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
         <${LocationHelp} />
       <//>
-      <${Section} title="3. Clock in">
+      <${Section} title="3. Clock in">${me.policy.workplace_configured && html`<p>Clock-in is allowed only within the approved workplace. Enable precise location.</p>`}
         ${me.clocked_in
           ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p>
               <${Btn} onClick=${V.showPos}>Go to POS<//><${Btn} secondary enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
@@ -125,6 +125,7 @@ function MyShift() {
   return html`<${Section} title="My shift">
     <p>Your clock in and clock out times, and this computer's location while you are clocked in, are visible to the CEO. The location is recorded about every ${everyMinutes()} minutes, and the side menu says so while it runs.</p>
     <p>Location sharing: ${me.location_consent ? "Allowed" : "Not allowed"}</p>
+    ${me.policy.workplace_configured && html`<p>Clock-in is allowed only within the approved workplace. Enable precise location.</p>`}
     ${!me.location_consent && html`<${Btn} enabled=${free()} onClick=${() => V.setConsent(true)}>I agree, allow location sharing<//>`}
     ${me.clocked_in
       ? html`<p>You clocked in at ${prettyTime(me.clock_in_at)}.</p><${Btn} enabled=${free()} onClick=${V.clockOut}>Clock out<//>`
@@ -403,7 +404,7 @@ function StaffList() {
     <div class="dashboard-quick"><${Btn} onClick=${() => V.go("RecordFlocks")}>Record today's flock data<//>
       <${Btn} secondary onClick=${() => V.jump("Stock")}>Review stock alerts<//>
       <${Btn} secondary onClick=${() => V.jump("Reports")}>Open farm reports<//></div>
-    ${!vm.isCeo && html`<${Grid}><${MyShift} /><//>`}
+    ${vm.isCeo ? html`<${WorkplaceSettings} />` : html`<${Grid}><${MyShift} /><//>`}
     ${waiting > 0 && html`<p><strong>${waiting} KYC submission${waiting > 1 ? "s" : ""} waiting for your review.</strong></p>`}
     <h2>${vm.isCeo ? "Managers and cashiers" : "Your cashiers"}</h2>
     ${overview?.staffUnavailable && html`<p class="error">Staff records could not be loaded. Refresh to try again.</p>`}
@@ -446,7 +447,7 @@ function StaffDetail({ id }) {
           <${Btn} enabled=${free()} onClick=${() => V.decideKyc(id, true, note)}>Approve<//>
           <${Btn} danger enabled=${free() && note.trim()} onClick=${() => V.decideKyc(id, false, note)}>Reject<//>`}<//>`}
       <${Section} title="Shifts">${d.shifts.length === 0 && html`<p>No shifts yet.</p>`}
-        <ul class="plain">${d.shifts.map((s, n) => html`<li key=${n}>${prettyTime(s.clock_in_at)} to ${s.clock_out_at ? prettyTime(s.clock_out_at) : "still on shift"} (${minutesLabel(s.minutes)})</li>`)}</ul><//>
+        <ul class="plain">${d.shifts.map((s, n) => html`<li key=${n}>${prettyTime(s.clock_in_at)} to ${s.clock_out_at ? prettyTime(s.clock_out_at) : "still on shift"} (${minutesLabel(s.minutes)})${s.clock_in_latitude != null && s.clock_in_longitude != null && html`<p>Clock-in location: ${s.clock_in_latitude}, ${s.clock_in_longitude}${s.clock_in_accuracy_m != null ? `, accuracy about ${Math.round(s.clock_in_accuracy_m)} m` : ""}</p><${Btn} secondary onClick=${() => V.openMap(s.clock_in_latitude, s.clock_in_longitude)}>Open clock-in location in Google Maps<//>`}</li>`)}</ul><//>
       <${Section} title="Location events (latest 100)">${d.events.length === 0 && html`<p>No location events yet.</p>`}
         <ul class="plain scroll">${d.events.map((e, n) => html`<li key=${n}>${prettyTime(e.at)}: ${eventLabel(e.kind)}${e.latitude != null ? ` ${e.latitude}, ${e.longitude}` : ""}</li>`)}</ul>
         <p class="hint">Gaps mean the device was not sending: the app closed, no signal, battery saver, or location off. A gap alone does not prove the person was away.</p><//>
@@ -1244,3 +1245,17 @@ export const SCREENS = {
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
   Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockInsights, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };
+
+function WorkplaceSettings() {
+  const site = vm.me?.policy?.workplace;
+  const [v, bind] = useForm({ name: site?.name ?? "", latitude: String(site?.latitude ?? ""), longitude: String(site?.longitude ?? ""), radius: String(site?.radius_m ?? 150) });
+  return html`<${Section} title="Workplace clock-in">
+    <p>${site ? "Verification active at " + site.name + ", radius " + site.radius_m + " metres." : "Not configured. Set the farm centre and permitted radius to enforce on-site clock-in."}</p>
+    <p>Use the coordinates of the farm from Google Maps. Save only after confirming this is the workplace.</p>
+    <${Field} label="Workplace name" ...${bind("name")}/>
+    <${Field} label="Workplace latitude" ...${bind("latitude")}/>
+    <${Field} label="Workplace longitude" ...${bind("longitude")}/>
+    <${Field} label="Allowed radius in metres" ...${bind("radius")}/>
+    <${Btn} enabled=${free() && v.name.trim() && v.latitude.trim() && v.longitude.trim() && v.radius.trim()} onClick=${() => V.saveWorkplace(v)}>Save workplace and enforce clock-in<//>
+  <//>`;
+}

@@ -815,3 +815,22 @@ test("a manager can withdraw only their own pending flock record, then resubmit"
   assert.equal((await api("POST",path,{token:manager.token,json:{note:"wrong count"}})).status,200);
   assert.equal((await api("POST","flocks/record",{token:manager.token,json:payload})).status,201);
 });
+
+test("workplace clock-in validates authorization, fresh accuracy, distance and mock evidence", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const site = {name:"Test workplace", latitude:5.6, longitude:-0.2, radius_m:150};
+  assert.equal((await api("POST","settings/workplace",{token:manager.token,json:site})).status,403);
+  assert.equal((await api("POST","settings/workplace",{token:ceo.token,json:{...site,radius_m:0}})).status,400);
+  assert.equal((await api("POST","settings/workplace",{token:ceo.token,json:site})).status,200);
+  await api("POST","location/consent",{token:manager.token,json:{granted:true}});
+  const good = {latitude:5.6,longitude:-0.2,accuracy:20,recorded_at_ms:Date.now(),mock:false};
+  const send = (json) => api("POST","shift/clock-in",{token:manager.token,json});
+  for (const bad of [{...good,longitude:-0.3},{...good,accuracy:100},{...good,recorded_at_ms:Date.now()-120000},{...good,mock:true},{latitude:5.6,longitude:-0.2},{...good,latitude:5.6012}]) {
+    assert.equal((await send(bad)).status,409);
+  }
+  assert.equal((await send(good)).status,200);
+  const detail = (await api("GET",`staff/${manager.id}`,{token:ceo.token})).body;
+  assert.equal(Number(detail.shifts[0].clock_in_latitude),5.6);
+  assert.equal(Number(detail.shifts[0].clock_in_accuracy_m),20);
+});

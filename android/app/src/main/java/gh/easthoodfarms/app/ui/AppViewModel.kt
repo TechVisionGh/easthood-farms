@@ -29,6 +29,7 @@ import gh.easthoodfarms.app.data.StaffDetail
 import gh.easthoodfarms.app.data.StaffRow
 import gh.easthoodfarms.app.location.TrackingService
 import gh.easthoodfarms.app.location.currentPosition
+import gh.easthoodfarms.app.location.freshClockInPosition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -462,10 +463,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = if (granted) "Location sharing is on." else "Location sharing is off."
     }
 
+    fun saveWorkplace(name: String, lat: String, lng: String, radius: String) = guarded {
+        update(api.saveWorkplace(name, lat, lng, radius))
+        message = "Workplace saved. Clock-in verification is active."
+    }
+
     fun clockIn() = guarded {
-        val pos = currentPosition(app)
-            ?: throw ApiException(0, "Your location could not be read. Turn on location and allow it for Eastward Farms, then try again.")
-        update(api.clockIn(pos.latitude, pos.longitude))
+        val pos = freshClockInPosition(app)
+            ?: throw ApiException(0, "A fresh, precise, non-simulated location is required. Enable precise location, move outdoors if necessary, and try again.")
+        update(api.clockIn(pos.latitude, pos.longitude, pos.accuracy, pos.time))
         message = "You are clocked in."
         if (me?.isCashier == true) {
             loadSales()

@@ -71,6 +71,12 @@ async function main() {
     await page.getByRole("heading", { name: "Live birds", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Eggs recorded today", exact: true }).waitFor();
     await shot("12-farm-overview");
+    await fill("Workplace name", "Test farm");
+    await fill("Workplace latitude", "5.6037");
+    await fill("Workplace longitude", "-0.187");
+    await fill("Allowed radius in metres", "150");
+    await click("Save workplace and enforce clock-in");
+    await notice("Workplace saved. Clock-in verification is active.");
   });
 
   await step("CEO: payments setup and email setup", async () => {

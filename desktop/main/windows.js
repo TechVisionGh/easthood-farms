@@ -24,7 +24,7 @@ if ($w.Permission -eq 'Denied') { '{"error":"DENIED"}' }
 elseif ($l.IsUnknown) { '{"error":"UNAVAILABLE"}' }
 else {
   $a = $l.HorizontalAccuracy; if ([double]::IsNaN($a)) { $a = $null }
-  @{ latitude = $l.Latitude; longitude = $l.Longitude; accuracy = $a } | ConvertTo-Json -Compress
+  @{ latitude = $l.Latitude; longitude = $l.Longitude; accuracy = $a; recorded_at_ms = $w.Position.Timestamp.ToUnixTimeMilliseconds() } | ConvertTo-Json -Compress
 }
 $w.Stop()
 `;

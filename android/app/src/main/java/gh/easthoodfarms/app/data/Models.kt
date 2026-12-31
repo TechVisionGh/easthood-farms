@@ -15,7 +15,11 @@ data class Policy(
     val receivingNumber: String,
     val requireKyc: Boolean,
     val requireLocation: Boolean,
+    val workplaceConfigured: Boolean = false,
+    val workplace: Workplace? = null,
 )
+
+data class Workplace(val name: String, val latitude: String, val longitude: String, val radius: Int)
 
 data class Me(
     val userId: Long,
@@ -54,6 +58,8 @@ fun JSONObject.toMe(): Me {
             receivingNumber = policy.optString("receiving_number", ""),
             requireKyc = policy.optBoolean("require_kyc", true),
             requireLocation = policy.optBoolean("require_location", true),
+            workplaceConfigured = policy.optBoolean("workplace_configured"),
+            workplace = policy.optJSONObject("workplace")?.let { Workplace(it.getString("name"), it.getString("latitude"), it.getString("longitude"), it.getInt("radius_m")) },
         ),
     )
 }
@@ -178,7 +184,7 @@ fun JSONObject.toStaffRow(): StaffRow = StaffRow(
     },
 )
 
-data class Shift(val clockInAt: String, val clockOutAt: String?, val minutes: Int)
+data class Shift(val clockInAt: String, val clockOutAt: String?, val minutes: Int, val latitude: String? = null, val longitude: String? = null, val accuracy: Double? = null)
 data class LocationEvent(val kind: String, val at: String, val latitude: String?, val longitude: String?, val accuracyM: Double?)
 data class KycInfo(
     val status: String, val legalName: String, val dateOfBirth: String?, val address: String,
@@ -189,7 +195,7 @@ data class StaffDetail(val row: StaffRow, val shifts: List<Shift>, val events: L
 
 fun JSONObject.toStaffDetail(): StaffDetail = StaffDetail(
     row = toStaffRow(),
-    shifts = list("shifts").map { Shift(it.getString("clock_in_at"), it.str("clock_out_at"), it.optInt("minutes", 0)) },
+    shifts = list("shifts").map { Shift(it.getString("clock_in_at"), it.str("clock_out_at"), it.optInt("minutes", 0), it.str("clock_in_latitude"), it.str("clock_in_longitude"), it.optDouble("clock_in_accuracy_m").takeIf { n -> n.isFinite() }) },
     events = list("events").map {
         LocationEvent(it.getString("kind"), it.getString("at"), it.str("latitude"), it.str("longitude"),
             if (it.isNull("accuracy_m")) null else it.getDouble("accuracy_m"))
