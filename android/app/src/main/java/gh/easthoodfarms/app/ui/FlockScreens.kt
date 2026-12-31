@@ -183,7 +183,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     fun eggsTyped(id: Long) = e(egLarge[id]) + e(egMedium[id]) + e(egSmall[id]) + e(egCracked[id])
     fun numericFields(id: Long) = listOf(deaths[id], culled[id], sold[id], added[id], egLarge[id], egMedium[id], egSmall[id], egCracked[id])
     fun hasEntry(id: Long) = numericFields(id).any { !it.isNullOrBlank() }
-    val datedFlocks = vm.flockDay.filter { it.date == date }
+    val datedFlocks = if (vm.flockDayDate == date) vm.flockDay else emptyList()
     val shownFlocks = datedFlocks.filter { selectedFlock == 0L || it.id == selectedFlock }
     val anything = shownFlocks.any { hasEntry(it.id) }
     val valid = shownFlocks.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
@@ -194,7 +194,11 @@ fun RecordFlocksScreen(vm: AppViewModel) {
             else "Enter what happened on the day. The opening number of birds fills in by itself from the day before. The count only changes after the CEO approves.",
         )
         Field("Date (year-month-day)", date, { date = it }, KeyboardType.Ascii)
-        if (datedFlocks.isEmpty() && !vm.busy) Text("No flock records available for this date. Check the date or ask your General Manager to add flocks.")
+        if (vm.flockDayDate != date && !vm.busy && runCatching { java.time.LocalDate.parse(date) }.isSuccess) {
+            Text("Flock records have not loaded for this date.")
+            BigButton("Reload flocks", secondary = true) { vm.loadFlockDay(date) }
+        }
+        if (vm.flockDayDate == date && datedFlocks.isEmpty() && !vm.busy) Text("No flocks are available for this date. Ask your General Manager to add flocks.")
         if (datedFlocks.isNotEmpty()) {
             Section("Select flock or batch") {
                 (listOf(0L to "All flocks") + datedFlocks.map { it.id to it.name }).forEach { (id, label) ->
