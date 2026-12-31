@@ -21,7 +21,7 @@ async function open() {
   app = await _electron.launch({
     args: [path.join(__dirname, ".."), ...(process.platform === "linux" ? ["--no-sandbox", "--password-store=basic", "--disable-gpu"] : []), "--use-fake-device-for-media-stream"],
     env: { ...process.env, EF_API_BASE_URL: `${HOST}/api/v1/`, EF_USER_DATA: path.join(tmp, "data"), EF_SAVE_DIR: saves, EF_TEST_STORAGE: "1",
-      EF_FAKE_LOCATION: JSON.stringify({ latitude: 5.6037, longitude: -0.187, accuracy: 25 }) },
+      EF_FAKE_LOCATION: JSON.stringify({ latitude: 5.6037, longitude: -0.187, accuracy: 15 }) },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(10_000);
@@ -72,9 +72,12 @@ async function main() {
     await page.getByRole("heading", { name: "Eggs recorded today", exact: true }).waitFor();
     await shot("12-farm-overview");
     await fill("Workplace name", "Test farm");
-    await fill("Workplace latitude", "5.6037");
-    await fill("Workplace longitude", "-0.187");
-    await fill("Allowed radius in metres", "150");
+    await see("Not set yet, so nobody can clock in.");
+    await click("Use my current location");
+    await notice("Location picked, accurate to about 15 metres");
+    assert.equal(await page.getByLabel("Workplace latitude").inputValue(), "5.603700");
+    await page.getByRole("button", { name: "Check the workplace on Google Maps" }).waitFor();
+    await fill("Allowed distance from the centre, in metres (25 to 2000)", "150");
     await click("Save workplace and enforce clock-in");
     await notice("Workplace saved. Clock-in verification is active.");
   });

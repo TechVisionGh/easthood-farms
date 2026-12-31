@@ -463,6 +463,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = if (granted) "Location sharing is on." else "Location sharing is off."
     }
 
+    /** The CEO stands at the farm and takes one fresh, precise, real fix as the workplace centre. */
+    fun pickWorkplaceHere(onPicked: (String, String) -> Unit) = guarded {
+        val pos = freshClockInPosition(app)
+            ?: throw ApiException(0, "Your phone could not give a fresh, precise, real location. Allow precise location for Eastward Farms, stand outdoors at the centre of the farm, and try again.")
+        val metres = pos.accuracy.toInt()
+        if (pos.accuracy > 20f) throw ApiException(0, "Your location is only accurate to about $metres metres, which is too rough for the workplace. Stand outdoors, wait a moment, and try again.")
+        onPicked("%.6f".format(java.util.Locale.ROOT, pos.latitude), "%.6f".format(java.util.Locale.ROOT, pos.longitude))
+        message = "Location picked, accurate to about $metres metres. Check it on Google Maps, then save the workplace."
+    }
+
     fun saveWorkplace(name: String, lat: String, lng: String, radius: String) = guarded {
         update(api.saveWorkplace(name, lat, lng, radius))
         message = "Workplace saved. Clock-in verification is active."

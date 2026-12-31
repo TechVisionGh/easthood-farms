@@ -560,6 +560,11 @@ export const changeRole = (id, role, reportsTo = null) => guarded(async () => {
   say("Role changed.");
 });
 
+export const pickWorkplace = (fill) => guarded(async () => {
+  const p = await ask(ef.pickWorkplace());
+  fill({ latitude: p.latitude, longitude: p.longitude });
+  say(`Location picked, accurate to about ${p.accuracy} metres. Check it on Google Maps, then save the workplace.`);
+});
 export const saveWorkplace = (v) => guarded(async () => {
   set({ me: await post("settings/workplace", { name: v.name, latitude: v.latitude, longitude: v.longitude, radius_m: v.radius }) });
   say("Workplace saved. Clock-in verification is active.");

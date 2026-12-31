@@ -27,7 +27,8 @@ export function distanceMetres(a, b, c, d) {
 export function verifyClockIn(site, lat, lng, evidence) {
   const accuracy = typeof evidence.accuracy === "number" ? number(evidence.accuracy, 0.01, 100000) : null;
   if (evidence.mock === true) throw new RuleError("Simulated locations cannot be used to clock in.");
-  if (!site) return { accuracy, distance: null };
+  // Strict: with no workplace saved there is no place anyone may clock in from.
+  if (!site) throw new RuleError("Clock-in is closed until the CEO sets the workplace location. Ask the CEO to open Workplace clock-in and use their current location at the farm.");
   if (lat === null || lng === null) throw new RuleError("A precise workplace location is required to clock in.");
   const age = typeof evidence.recorded_at_ms === "number" ? Date.now() - evidence.recorded_at_ms : NaN;
   if (!Number.isFinite(age) || age > 60000 || age < -10000)

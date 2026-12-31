@@ -165,9 +165,31 @@ t("KYC photos and the full ID number are scoped to supervisors and audited", asy
 const approve = (id: number) => sql`insert into farm.kyc_profiles (employee_id, status) values (${id}, 'APPROVED')
   on conflict (employee_id) do update set status = 'APPROVED'`;
 
+// Clock-in is strict: the CEO must save the workplace first, and a position must be fresh, precise and inside it.
+const setWorkplace = (token: string, latitude: number, longitude: number, radius_m = 100) =>
+  api("POST", "settings/workplace", { token, json: { name: "Farm", latitude: String(latitude), longitude: String(longitude), radius_m: String(radius_m) } });
+const fix = (latitude: number, longitude: number, accuracy = 10) => ({ latitude, longitude, accuracy, recorded_at_ms: Date.now() });
+
+t("nobody can clock in until the CEO saves the workplace", async () => {
+  const ceo = await makePerson("CEO");
+  const c = await makePerson("CASHIER");
+  await approve(c.id);
+  await api("POST", "location/consent", { token: c.token, json: { granted: true } });
+  const refused = await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6885, -1.6244) });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error ?? JSON.stringify(refused.body), /CEO sets the workplace/);
+  assert.equal((await setWorkplace(ceo.token, 6.6885, -1.6244)).status, 200);
+  // 300 metres away is outside a 100 metre workplace.
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6912, -1.6244) })).status, 409);
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: { ...fix(6.6885, -1.6244), mock: true } })).status, 409, "simulated location");
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6885, -1.6244, 80) })).status, 409, "too rough");
+  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: fix(6.6886, -1.6244) })).status, 200);
+});
+
 t("clock-in needs approved KYC, consent and a device position", async () => {
   const c = await makePerson("CASHIER");
-  const here = { latitude: 6.6885, longitude: -1.6244 };
+  await setWorkplace((await makePerson("CEO")).token, 6.6885, -1.6244);
+  const here = fix(6.6885, -1.6244);
   const noKyc = await api("POST", "shift/clock-in", { token: c.token, json: here });
   assert.equal(noKyc.status, 409);
   await approve(c.id);
@@ -310,7 +332,8 @@ t("managers clock in and out with location, and the CEO monitors them", async ()
   const ceo = await makePerson("CEO");
   const mgr = await makePerson("MANAGER");
   const other = await makePerson("MANAGER");
-  const here = { latitude: 6.69, longitude: -1.62 };
+  await setWorkplace(ceo.token, 6.69, -1.62);
+  const here = fix(6.69, -1.62);
   assert.equal((await api("POST", "shift/clock-in", { token: mgr.token, json: here })).status, 409, "needs location consent first");
   assert.equal((await api("POST", "location/consent", { token: mgr.token, json: { granted: true } })).status, 200);
   assert.equal((await api("POST", "shift/clock-in", { token: mgr.token, json: {} })).status, 409, "needs a device position");
