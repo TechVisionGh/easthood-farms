@@ -62,6 +62,21 @@ test("KYC is stored encrypted, reviewed by the manager, and the full ID is revea
   assert.match(photo.res.headers.get("content-type"), /image\/jpeg/);
 });
 
+test("KYC oversized photos and invalid review decisions return useful errors", async () => {
+  const manager = await makePerson("MANAGER");
+  const cashier = await makePerson("CASHIER", { reportsTo: manager.id });
+  const form = kycForm();
+  form.set("id_front", new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "image/jpeg" }), "large.jpg");
+  const oversized = await api("POST", "kyc", { token: cashier.token, form });
+  assert.equal(oversized.status, 413);
+  assert.match(oversized.body.error, /5 MB/);
+  assert.equal((await api("POST", "kyc", { token: cashier.token, form: kycForm() })).status, 200);
+  const invalid = await api("POST", `staff/${cashier.id}/kyc/decision`, { token: manager.token, json: { decision: "unknown", note: "test" } });
+  assert.equal(invalid.status, 400);
+  const [row] = await db()`select status from farm.kyc_profiles where employee_id = ${cashier.id}`;
+  assert.equal(row.status, "PENDING");
+});
+
 test("a manager cannot review a cashier who is not theirs", async () => {
   const mineMgr = await makePerson("MANAGER");
   const otherMgr = await makePerson("MANAGER");
