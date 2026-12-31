@@ -8,12 +8,14 @@ plugins {
 
 android {
     namespace = "gh.easthoodfarms.app"
-    compileSdk = 37
+    // CI requests API 37 when the official SDK is available; retain a stable API 36 fallback.
+    val platformApi = (project.findProperty("androidApi") as String?)?.toIntOrNull() ?: 36
+    compileSdk = platformApi
 
     defaultConfig {
         applicationId = "gh.easthoodfarms.app"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = platformApi
         // CI passes a number that goes up with every build. Android only lets an update install over
         // the old app when this number is higher and the signing key is the same.
         val code = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
