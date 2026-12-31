@@ -716,11 +716,11 @@ export function createApp() {
     const id = await submitRequest(db(), req.user, req.body ?? {}, ctxOf(req));
     res.status(201).json({ id, message: isCeoLike(req.user.role) ? "Stock recorded." : "Sent to the CEO. It cannot be sold until the CEO approves it." });
   });
-  route("post", "/stock/requests/:id/approve", MANAGERS, async (req, res) => {
+  route("post", "/stock/requests/:id/approve", CEO_PLUS, async (req, res) => {
     await approveRequest(db(), req.user, Number(req.params.id), req.body?.quantity, ctxOf(req));
     res.json({ ok: true });
   });
-  route("post", "/stock/requests/:id/reject", MANAGERS, async (req, res) => {
+  route("post", "/stock/requests/:id/reject", CEO_PLUS, async (req, res) => {
     await rejectRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req));
     res.json({ ok: true });
   });
