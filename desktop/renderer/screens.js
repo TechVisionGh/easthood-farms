@@ -949,10 +949,12 @@ function RecordFlocks() {
   const [note, setNote] = useState("");
   const [v, setV] = useState({});
   const [selectedFlock, selectFlock] = useState(0);
-  const datedFlocks = vm.flockDayDate === date ? vm.flockDay : [];
+  const dateRef = useRef(date);
+  const dayLoaded = Object.hasOwn(vm.flockDays, date);
+  const datedFlocks = vm.flockDays[date] ?? [];
   const shownFlocks = datedFlocks.filter(f => !selectedFlock || f.id === selectedFlock);
   // The opening count comes from the records. Nobody types it.
-  useLoad(() => { V.loadFlockDay(date); }, []);
+  useLoad(() => { if (isDate(dateRef.current)) V.loadFlockDay(dateRef.current); }, []);
   const of = (id, k) => v[`${id}.${k}`] ?? "";
   const bind = (id, k) => ({ value: of(id, k), onInput: (t) => setV((o) => ({ ...o, [`${id}.${k}`]: t })) });
   const eggKeys = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
@@ -966,9 +968,9 @@ function RecordFlocks() {
   return html`<${Page} title="Daily bird record">
     <p>${vm.isCeo ? "Your entries take effect straight away. Record each flock's birds and eggs separately below."
       : "Enter what happened on each flock that day. The opening number of birds fills in by itself. Eggs are recorded by grade; the count only changes after the CEO approves."}</p>
-    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${(d) => { setDate(d); setV({}); setNote(""); selectFlock(0); if (isDate(d)) V.loadFlockDay(d); }} /></div>
-    ${vm.flockDayDate !== date && free() && isDate(date) && html`<p>Flock records have not loaded for this date.</p><${Btn} secondary onClick=${() => V.loadFlockDay(date)}>Reload flocks<//>`}
-    ${vm.flockDayDate === date && datedFlocks.length === 0 && free() && html`<p>No flocks are available for this date. Ask your General Manager to add flocks.</p>`}
+    <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${(d) => { dateRef.current = d; setDate(d); setV({}); setNote(""); selectFlock(0); if (isDate(d)) V.loadFlockDay(d); }} /></div>
+    ${!dayLoaded && free() && isDate(date) && html`<p>Flock records have not loaded for this date.</p><${Btn} secondary onClick=${() => V.loadFlockDay(date)}>Reload flocks<//>`}
+    ${dayLoaded && datedFlocks.length === 0 && free() && html`<p>No flocks are available for this date. Ask your General Manager to add flocks.</p>`}
     ${datedFlocks.length > 0 && html`<${Radios} legend="Select flock or batch" options=${[[0, "All flocks"], ...datedFlocks.map(f => [f.id, f.name])]} value=${selectedFlock} onChange=${selectFlock} />`}
     <${Grid}>${shownFlocks.map((f) => html`<${Card} key=${f.id} title=${f.name}>
       <p>Opening birds: ${f.opening}. Available birds: ${f.closing}.</p>
