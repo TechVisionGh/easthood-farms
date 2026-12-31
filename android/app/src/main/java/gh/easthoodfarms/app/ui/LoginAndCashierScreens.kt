@@ -244,10 +244,16 @@ fun KycScreen(vm: AppViewModel) {
 
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri
-        if (ok && uri != null) { if (target == "id") idUri = uri else selfieUri = uri }
+        if (ok && uri != null) {
+            if (target == "id") idUri = uri else selfieUri = uri
+            vm.say(if (target == "id") "ID photo added." else "Selfie added.")
+        } else vm.say("No photo was captured. You can try again or choose from your gallery.")
     }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) { if (target == "id") idUri = uri else selfieUri = uri }
+        if (uri != null) {
+            if (target == "id") idUri = uri else selfieUri = uri
+            vm.say(if (target == "id") "ID photo added." else "Selfie added.")
+        }
     }
 
     @Composable
@@ -256,9 +262,11 @@ fun KycScreen(vm: AppViewModel) {
             Text(if (uri != null) "Photo added." else "No photo yet.")
             BigButton("Take photo: $title", secondary = true) {
                 target = which
-                val u = newPhotoUri(ctx); cameraUri = u; takePhoto.launch(u)
+                try {
+                    val u = newPhotoUri(ctx); cameraUri = u; takePhoto.launch(u)
+                } catch (_: Exception) { vm.say("The camera could not be opened. Choose a photo from your gallery instead.") }
             }
-            BigButton("Choose from gallery: $title", secondary = true) { target = which; pickPhoto.launch("image/*") }
+            BigButton("Choose from gallery: $title", secondary = true) { target = which; try { pickPhoto.launch("image/*") } catch (_: Exception) { vm.say("The gallery could not be opened. Try taking a photo instead.") } }
         }
     }
 
