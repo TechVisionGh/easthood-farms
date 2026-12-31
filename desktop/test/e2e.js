@@ -261,6 +261,7 @@ async function main() {
       await see("13 full crates and 20 loose eggs");
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
       await click("Send to the CEO for approval");
+      await heading("Birds");
       await notice("Flock record sent to the CEO");
       if (deaths === "1") {
         await fill("Reason for deleting pending record", "Training mistake");
@@ -268,7 +269,7 @@ async function main() {
         await notice("Pending record withdrawn");
       }
     }
-    await heading("Cashiers"); // Wait for the flock submission to finish returning home.
+    await heading("Birds"); // Wait for the final flock submission to finish returning to the flock list.
     await menu("Expenditure");
     await click("Record an expense");
     await page.getByRole("radio", { name: "Salary" }).check();
