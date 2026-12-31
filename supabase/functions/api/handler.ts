@@ -119,7 +119,7 @@ async function myState(sql: Sql, user: Employee): Promise<Row> {
     clocked_in: !!session,
     clock_in_at: iso(session?.clock_in_at),
     policy: {
-      require_kyc: c.requireKycApprovedForPos,
+      require_kyc: false,
       require_location: false,
       workplace_configured: false,
       workplace: null,

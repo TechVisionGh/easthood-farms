@@ -165,18 +165,18 @@ t("KYC photos and the full ID number are scoped to supervisors and audited", asy
 const approve = (id: number) => sql`insert into farm.kyc_profiles (employee_id, status) values (${id}, 'APPROVED')
   on conflict (employee_id) do update set status = 'APPROVED'`;
 
-t("clock-in ignores legacy workplace settings and GPS, but requires approved KYC", async () => {
+t("clock-in and sales ignore KYC, legacy workplace settings and GPS", async () => {
   const ceo = await makePerson("CEO");
   const c = await makePerson("CASHIER");
   await sql`insert into farm.app_settings (key, value, is_secret, updated_by)
     values ('workplace_geofence', '{"name":"Old farm","latitude":6.6885,"longitude":-1.6244,"radius_m":25}', false, ${ceo.id})
     on conflict (key) do update set value = excluded.value`;
-  assert.equal((await api("POST", "shift/clock-in", { token: c.token, json: {} })).status, 409);
-  await approve(c.id);
   const ok = await api("POST", "shift/clock-in", { token: c.token, json: { latitude: 0, longitude: 0, accuracy: 100, mock: true } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.clocked_in, true);
   assert.equal(ok.body.policy.require_location, false);
+  assert.equal(ok.body.policy.require_kyc, false);
+  assert.equal(ok.body.kyc.status, "NOT_SUBMITTED");
   assert.equal(ok.body.policy.workplace_configured, false);
   const [shift] = await sql`select clock_in_latitude, clock_in_longitude from farm.work_sessions where employee_id = ${c.id}`;
   assert.equal(shift.clock_in_latitude, null);

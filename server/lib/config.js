@@ -75,8 +75,8 @@ export function cfg() {
     gmailAppPassword: env("GMAIL_APP_PASSWORD"),
     emailSenderName: env("EMAIL_SENDER_NAME", "Eastward Farms"),
 
-    requireKycApprovedForPos: bool("REQUIRE_KYC_APPROVED_FOR_POS", true),
-    requireLocationForShift: bool("REQUIRE_LOCATION_FOR_SHIFT", true),
+    requireKycApprovedForPos: false,
+    requireLocationForShift: false,
     locationPingIntervalSeconds: int("LOCATION_PING_INTERVAL_SECONDS", 120),
     locationStaleAfterSeconds: int("LOCATION_STALE_AFTER_SECONDS", 600),
     locationMaxBatch: 100,

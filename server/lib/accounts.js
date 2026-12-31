@@ -141,11 +141,6 @@ export function coord(value, low, high) {
 
 export async function clockIn(sql, employee, latitude, longitude, ctx, evidence = {}) {
   if (employee.role !== "CASHIER" && employee.role !== "MANAGER") throw new RuleError("Only cashiers and managers clock in.");
-  const c = cfg();
-  if (employee.role === "CASHIER" && c.requireKycApprovedForPos) {
-    const [kyc] = await sql`select status from farm.kyc_profiles where employee_id = ${employee.id}`;
-    if (!kyc || kyc.status !== "APPROVED") throw new RuleError("Your KYC must be approved before you can start work.");
-  }
   try {
     await sql.begin(async (tx) => {
       const [session] = await tx`insert into farm.work_sessions (employee_id) values (${employee.id}) returning id`;
