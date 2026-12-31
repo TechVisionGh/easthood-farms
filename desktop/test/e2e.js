@@ -268,6 +268,7 @@ async function main() {
         await notice("Pending record withdrawn");
       }
     }
+    await heading("Cashiers"); // Wait for the flock submission to finish returning home.
     await menu("Expenditure");
     await click("Record an expense");
     await page.getByRole("radio", { name: "Salary" }).check();
