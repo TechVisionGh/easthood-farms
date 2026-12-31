@@ -393,6 +393,26 @@ test("flocks: placement, a manager's daily record, CEO correction, and the count
   assert.equal(bad.status, 409);
 });
 
+test("General Manager can remove a mistaken flock with an audit history and reuse the name", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const date = recentDate(1);
+  const id = (await api("POST", "flocks", { token: ceo.token, json: { name: "Test flock", birds: "100", placed_date: date } })).body.id;
+  const submitted = await api("POST", "flocks/record", { token: manager.token, json: { date, lines: [{ flock_id: id, eggs_large: "80" }] } });
+  assert.equal(submitted.status, 201);
+  assert.equal((await api("POST", `flocks/${id}`, { token: manager.token, json: { remove: true, reason: "test" } })).status, 403);
+  assert.equal((await api("POST", `flocks/${id}`, { token: ceo.token, json: { remove: true } })).status, 400);
+  assert.equal((await api("POST", `flocks/${id}`, { token: ceo.token, json: { remove: true, reason: "test" } })).status, 200);
+  assert.equal((await api("GET", "flocks", { token: ceo.token })).body.flocks.length, 0);
+  assert.equal((await api("GET", "flocks/requests", { token: ceo.token })).body.requests.length, 0);
+  assert.equal((await api("GET", `flocks/daily?date=${date}`, { token: ceo.token })).body.flocks.length, 0);
+  const [archived] = await db()`select removed_name, removed_reason, is_active from farm.flocks where id = ${id}`;
+  assert.equal(archived.removed_name, "Test flock");
+  assert.equal(archived.removed_reason, "test");
+  assert.equal(Number(archived.is_active), 0);
+  assert.equal((await api("POST", "flocks", { token: ceo.token, json: { name: "Test flock", birds: "25", placed_date: date } })).status, 201);
+});
+
 test("one live flock record per flock per day", async () => {
   const ceo = await makePerson("CEO");
   const manager = await makePerson("MANAGER");
@@ -779,4 +799,19 @@ test("flock insights: permissions, weekly metrics, traceability resolution and v
   assert.equal((await api("POST","flocks/record",{token:ceo.token,json:{date:recentDate(0),lines:[{flock_id:flock,sold:1}]}})).status,201);
   r=await api("GET",route+"/insights",{token:ceo.token});
   assert.equal(r.body.current.forecast_eggs,null);
+});
+
+test("a manager can withdraw only their own pending flock record, then resubmit", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const other = await makePerson("MANAGER");
+  const date = recentDate(1);
+  const flock = (await api("POST","flocks",{token:ceo.token,json:{name:"Training flock",birds:100,placed_date:date}})).body.id;
+  const payload = {date,lines:[{flock_id:flock,eggs_large:70}]};
+  assert.equal((await api("POST","flocks/record",{token:manager.token,json:payload})).status,201);
+  const id = (await api("GET","flocks/requests",{token:ceo.token})).body.requests[0].id;
+  const path = "flocks/requests/"+id+"/withdraw";
+  assert.equal((await api("POST",path,{token:other.token,json:{note:"not mine"}})).status,409);
+  assert.equal((await api("POST",path,{token:manager.token,json:{note:"wrong count"}})).status,200);
+  assert.equal((await api("POST","flocks/record",{token:manager.token,json:payload})).status,201);
 });

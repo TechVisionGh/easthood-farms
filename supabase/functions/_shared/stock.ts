@@ -196,13 +196,13 @@ export async function approveRequest(q: Sql, ceo: { id: number }, id: number, co
   });
 }
 
-export async function rejectRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx): Promise<void> {
+export async function rejectRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx, ownOnly = false): Promise<void> {
   const reason = note.trim().slice(0, 300);
   if (!reason) throw new BadRequest("Give a short reason so the manager knows what to fix.");
   const [row] = await q`update farm.stock_requests set status = 'REJECTED', decided_by = ${ceo.id}, decided_at = now(),
-      decision_note = ${reason} where id = ${id} and status = 'PENDING' returning id`;
+      decision_note = ${reason} where id = ${id} and status = 'PENDING' and (${!ownOnly} or submitted_by = ${ceo.id}) returning id`;
   if (!row) throw new RuleError("That request has already been decided or does not exist.");
-  await audit(q, ceo.id, "stock.rejected", { targetType: "StockRequest", targetId: id, ctx });
+  await audit(q, ceo.id, ownOnly ? "stock.withdrawn" : "stock.rejected", { targetType: "StockRequest", targetId: id, ctx });
 }
 
 // ---------------------------------------------------------------- selling

@@ -30,8 +30,8 @@ function target(value, label, min, max) {
 }
 async function findFlock(q, id, lock = false) {
   if (!Number.isSafeInteger(id) || id < 1) throw new BadRequest("Invalid flock.");
-  const rows = lock ? await q`select id,name,placed_date,is_active from farm.flocks where id = ${id} for update`
-    : await q`select id,name,placed_date,is_active from farm.flocks where id = ${id}`;
+  const rows = lock ? await q`select id,name,placed_date,is_active from farm.flocks where id = ${id} and removed_at is null for update`
+    : await q`select id,name,placed_date,is_active from farm.flocks where id = ${id} and removed_at is null`;
   if (!rows.length) throw new NotFound("That flock was not found.");
   return rows[0];
 }
@@ -93,7 +93,7 @@ export async function farmHealthAlerts(q, today = nowDay()) {
 }
 export async function farmOperationsAlerts(q) {
   const rows = await q`select o.flock_id,f.name as flock,count(*) as open_count from farm.flock_operations o
-    join farm.flocks f on f.id=o.flock_id where o.needs_action=true and o.resolved_at is null
+    join farm.flocks f on f.id=o.flock_id where f.removed_at is null and o.needs_action=true and o.resolved_at is null
     group by o.flock_id,f.name order by f.name`;
   return rows.map(r => ({flock_id:Number(r.flock_id),flock:r.flock,open_count:Number(r.open_count)}));
 }

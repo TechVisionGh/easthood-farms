@@ -314,6 +314,7 @@ class Api(
         call("POST", "stock/requests/$id/approve", b)
     }
 
+    suspend fun withdrawStock(id: Long, note: String) { call("POST", "stock/requests/$id/withdraw", JSONObject().put("note", note)) }
     suspend fun rejectStock(id: Long, note: String) {
         call("POST", "stock/requests/$id/reject", JSONObject().put("note", note))
     }
@@ -372,6 +373,7 @@ class Api(
         call("POST", "flocks", JSONObject().put("name", name).put("breed", breed).put("birds", birds).put("placed_date", placed))
     }
 
+    suspend fun removeFlock(id: Long, reason: String) { call("POST", "flocks/$id", JSONObject().put("remove", true).put("reason", reason)) }
     suspend fun setFlockActive(id: Long, active: Boolean) { call("POST", "flocks/$id", JSONObject().put("active", active)) }
 
     suspend fun flockDay(date: String): List<FlockDay> {
@@ -391,6 +393,7 @@ class Api(
     }
 
     suspend fun approveFlockRequest(id: Long, changes: JSONObject) { call("POST", "flocks/requests/$id/approve", changes) }
+    suspend fun withdrawFlock(id: Long, note: String) { call("POST", "flocks/requests/$id/withdraw", JSONObject().put("note", note)) }
     suspend fun rejectFlockRequest(id: Long, note: String) { call("POST", "flocks/requests/$id/reject", JSONObject().put("note", note)) }
 
     suspend fun flockFeed(id: Long): FlockFeed = call("GET", "flocks/$id/feed").toFlockFeed()

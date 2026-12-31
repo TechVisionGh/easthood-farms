@@ -97,6 +97,8 @@ private fun RequestCard(vm: AppViewModel, r: StockRequest, isCeo: Boolean) {
                 }
             } else {
                 Text("Status: ${r.statusLabel}.")
+                Field("Reason for deleting pending record", reason, { reason = it })
+                BigButton("Withdraw pending record", secondary = true, enabled = !vm.busy && reason.isNotBlank()) { vm.withdrawStock(r.id, reason) }
             }
         }
     }

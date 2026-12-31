@@ -29,7 +29,7 @@ export async function recordEnvironment(q, user, flockId, b, ctx) {
   const v = environmentInput(b);
   try {
     return await q.begin(async (t) => {
-      const [flock] = await t`select id, is_active, placed_date from farm.flocks where id = ${flockId} for update`;
+      const [flock] = await t`select id, is_active, placed_date from farm.flocks where id = ${flockId} and removed_at is null for update`;
       if (!flock) throw new NotFound("That flock was not found.");
       if (!flock.is_active || v.date < isoDay(flock.placed_date)) throw new BadRequest("Choose an active flock and a date on or after placement.");
       const [row] = await t`insert into farm.environment_entries (flock_id, record_date, water_l, temperature_c, humidity_pct, note, recorded_by)
@@ -43,7 +43,7 @@ export async function recordEnvironment(q, user, flockId, b, ctx) {
   }
 }
 export async function flockEnvironment(q, flockId) {
-  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const rows = await q`select e.id, e.record_date, e.water_l, e.temperature_c, e.humidity_pct, e.note,
     (select coalesce(sum(m.delta),0) from farm.flock_movements m where m.flock_id = e.flock_id and m.effective_date <= e.record_date) as birds

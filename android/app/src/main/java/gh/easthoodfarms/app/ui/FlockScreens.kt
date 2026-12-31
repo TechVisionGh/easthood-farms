@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -87,6 +88,13 @@ private fun summary(r: FlockRequest): String =
 
 @Composable
 private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
+    var removing by rememberSaveable(f.id) { mutableStateOf(false) }
+    var reason by rememberSaveable(f.id) { mutableStateOf("") }
+    if (removing) AlertDialog(onDismissRequest = { removing = false },
+        title = { Text("Delete flock ${f.name}") },
+        text = { Column { Text("Removes this flock and its records from daily operations and reports. Audit history is kept."); Field("Reason for deleting", reason, { reason = it }) } },
+        confirmButton = { BigButton("Confirm delete flock", enabled = reason.isNotBlank() && !vm.busy) { vm.removeFlock(f.id, reason); removing = false } },
+        dismissButton = { BigButton("Cancel", secondary = true) { removing = false } })
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${f.name}: ${f.birds} birds" + if (f.active) "" else ". Closed.", fontWeight = FontWeight.Bold)
@@ -101,6 +109,7 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
                 BigButton(if (f.active) "Close flock ${f.name}" else "Reopen flock ${f.name}", secondary = true, enabled = !vm.busy) {
                     vm.setFlockActive(f.id, !f.active)
                 }
+                BigButton("Delete flock ${f.name}", secondary = true, enabled = !vm.busy) { reason = ""; removing = true }
             }
         }
     }
@@ -153,6 +162,8 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
                 }
             } else {
                 Text("Status: ${r.statusLabel}.")
+                Field("Reason for deleting pending record", reason, { reason = it })
+                BigButton("Withdraw pending record", secondary = true, enabled = !vm.busy && reason.isNotBlank()) { vm.withdrawFlock(r.id, reason) }
             }
         }
     }
