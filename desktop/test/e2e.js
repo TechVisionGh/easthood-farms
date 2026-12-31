@@ -251,6 +251,7 @@ async function main() {
     for (const deaths of ["3", "4"]) {
       await click("Daily bird record: send to the CEO");
       if (deaths === "4") await page.getByLabel("Date (year-month-day)").fill(yesterday);
+      await page.getByRole("radio", { name: "House 1", exact: true }).check();
       await fill("House 1 deaths", deaths);
       await fill("House 1 cause of death, for example heat or disease (optional)", "heat");
       await fill("House 1 large eggs", "200");
