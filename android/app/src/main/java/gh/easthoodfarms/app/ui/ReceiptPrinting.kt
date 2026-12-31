@@ -116,7 +116,7 @@ private class ReceiptPrintAdapter(
                         callback.onWriteCancelled()
                         return
                     }
-                    if (pages.none { it.contains(index) }) continue
+                    if (pages.none { index in it.start..it.end }) continue
                     val page: PdfDocument.Page = document.startPage(index)
                     val area = page.info.contentRect
                     page.canvas.save()
