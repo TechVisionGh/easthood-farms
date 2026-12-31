@@ -261,6 +261,7 @@ async function main() {
       await see("13 full crates and 20 loose eggs");
       await see(`Closing birds once approved: ${500 - Number(deaths)}`);
       await click("Send to the CEO for approval");
+      await heading("Birds");
       await notice("Flock record sent to the CEO");
       if (deaths === "1") {
         await fill("Reason for deleting pending record", "Training mistake");
@@ -268,6 +269,7 @@ async function main() {
         await notice("Pending record withdrawn");
       }
     }
+    await heading("Birds"); // Wait for the final flock submission to finish returning to the flock list.
     await menu("Expenditure");
     await click("Record an expense");
     await page.getByRole("radio", { name: "Salary" }).check();
@@ -357,6 +359,26 @@ async function main() {
     await notice("Cash recorded. Sale paid.");
     await click("Open receipt");
     await see("Eastward Farms receipt");
+    const paper = page.getByLabel("Receipt paper size", { exact: true });
+    assert.equal(await paper.inputValue(), "A5");
+    // Mock the OS print dialog, not the app IPC; verify the actual selected settings.
+    await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      wc.print = (options, callback) => { wc.lastReceiptPrint = options; callback(true); };
+    });
+    for (const [format, size] of [["A4", "A4"], ["A5", "A5"], ["80mm", { width: 80000, height: 200000 }], ["58mm", { width: 58000, height: 200000 }]]) {
+      await paper.selectOption(format);
+      await click("Print receipt");
+      await page.waitForFunction(() => !document.querySelector(".progress.on"));
+      const options = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.lastReceiptPrint);
+      assert.deepEqual(options.pageSize, size);
+      assert.equal(options.silent, false);
+    }
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await paper.isVisible(), false);
+    assert.equal(await page.locator(".receipt").isVisible(), true);
+    assert.ok((await page.locator(".receipt").boundingBox()).width <= 183);
+    await page.emulateMedia({ media: "screen" });
     await click("Save receipt as a file");
     await notice("Receipt saved");
     const saved = fs.readFileSync(path.join(saves, fs.readdirSync(saves).find((f) => f.startsWith("receipt-EF-"))), "utf8");

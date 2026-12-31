@@ -85,6 +85,20 @@ dialog { border: 0; border-radius: 12px; padding: 22px; width: min(560px, 92vw);
 dialog[open] { display: grid; gap: 14px; }
 dialog::backdrop { background: rgb(12 25 38 / .6); }
 .receipt { max-width: 480px; }
+.receipt-print-settings { max-width: 480px; }
+@media print {
+  html, body { background: white !important; color: black !important; }
+  .shell:has(.receipt) { min-height: 0; }
+  main:has(.receipt) { padding: 0; margin: 0; max-width: none; }
+  .content:has(.receipt) { display: block; }
+  .content:has(.receipt) > :not(.receipt) { display: none !important; }
+  .card.receipt { display: block; width: 100%; padding: 2mm; border: 0; border-radius: 0; box-shadow: none; color: black; background: white; font-size: 10pt; line-height: 1.35; }
+  .receipt img { display: block; width: 10mm; height: 10mm; margin-bottom: 2mm; }
+  .receipt pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .card.receipt-A4, .card.receipt-A5 { max-width: 125mm; }
+  .card.receipt-80mm { max-width: 72mm; }
+  .card.receipt-58mm { max-width: 48mm; font-size: 9pt; }
+}
 pre { margin: 0; font: inherit; white-space: pre-wrap; }
 
 @media (max-width: 760px) {

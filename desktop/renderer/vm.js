@@ -79,6 +79,10 @@ export async function start() {
     if (type === "update") set({ update: data });
     if (type === "tracking") set({ tracking: data });
     if (type === "back" && !vm.locked) back();
+    if (type === "print-receipt" && vm.me && !vm.locked) {
+      if (vm.screen.name === "Receipt") document.getElementById("receipt-paper-size")?.focus();
+      else say("Open a paid sale receipt to choose a paper size and print.");
+    }
     if (type === "refresh" && vm.me && !vm.locked) set({ stack: [...vm.stack.slice(0, -1), { ...vm.screen, key: ++key }] });
     if (type === "resumed" && vm.me) refreshMe();
   });
@@ -225,7 +229,10 @@ export const saveReceipt = (sale, text) => guarded(async () => {
   if (file) say(`Receipt saved: ${file}`);
 });
 export const copy = (text, done) => guarded(async () => { await ask(ef.copy(text)); say(done); });
-export const print = () => guarded(() => ask(ef.print()));
+export const print = (format) => guarded(async () => {
+  const result = await ask(ef.print(format));
+  if (!result.done) say("Receipt was not printed. Check your printer or try again.");
+});
 
 // ---------------------------------------------------------------- staff and KYC review
 

@@ -337,14 +337,25 @@ function PaymentChoices({ sale }) {
 }
 
 function Receipt({ id }) {
+  const [paper, setPaper] = useState("A5");
   useLoad(() => V.loadSale(id), [id]);
   const sale = vm.sale?.id === id ? vm.sale : null;
   if (sale?.status !== "PAID") return html`<${Page} title="Receipt"><p>Receipts are available for paid sales only.</p><//>`;
   const text = receiptText(sale);
   return html`<${Page} title="Receipt">
-    <section class="card receipt" aria-label="Eastward Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
+    <section class=${"card receipt receipt-" + paper} aria-label="Eastward Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
+    <div class="field receipt-print-settings">
+      <label for="receipt-paper-size">Receipt paper size</label>
+      <select id="receipt-paper-size" value=${paper} onChange=${(e) => setPaper(e.currentTarget.value)}>
+        <option value="A4">A4 (210 × 297 mm)</option>
+        <option value="A5">A5 (148 × 210 mm)</option>
+        <option value="80mm">80 mm thermal receipt</option>
+        <option value="58mm">58 mm thermal receipt</option>
+      </select>
+      <p class="hint">Choose the paper loaded in your printer, then confirm the printer and paper size in its print dialog.</p>
+    </div>
     <${Actions}>
-      <${Btn} onClick=${V.print}>Print receipt<//>
+      <${Btn} enabled=${free()} onClick=${() => V.print(paper)}>Print receipt<//>
       <${Btn} secondary onClick=${() => V.copy(text, "Receipt copied. Paste it into WhatsApp, a text message or an email.")}>Copy receipt to share<//>
       <${Btn} secondary onClick=${() => V.saveReceipt(sale, text)}>Save receipt as a file<//>
       <${Btn} secondary onClick=${V.showPos}>Back to POS<//>
