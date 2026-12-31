@@ -30,9 +30,22 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
         working-directory: .
 
+      - name: Install newest available Android SDK
+        shell: bash
+        working-directory: .
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if "$sdk" --channel=3 "platforms;android-37"; then
+            echo "ANDROID_API=37" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Android 17 SDK is not available to this runner. Building with Android 16 API 36."
+            "$sdk" "platforms;android-36"
+            echo "ANDROID_API=36" >> "$GITHUB_ENV"
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.10.2
+          gradle-version: 8.13
 
       # Fixed signing key. When the secrets EF_KEYSTORE_BASE64 and EF_KEYSTORE_PASSWORD exist, every build is
       # signed with the same key, so each new APK installs over the old one. Without them the app still builds,
@@ -72,7 +85,7 @@ jobs:
           set +e
           base="${{ vars.API_BASE_URL }}"
           if [ -n "$base" ]; then api_arg=(-PapiBaseUrl="$base"); else api_arg=(); fi
-          gradle assembleDebug -PversionCode=${{ github.run_number }} "${api_arg[@]}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          gradle assembleDebug -PandroidApi="$ANDROID_API" -PversionCode=${{ github.run_number }} "${api_arg[@]}" 2>&1 | tee "$RUNNER_TEMP/build.log"
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
             grep -E "^e: |error:|What went wrong" -A2 "$RUNNER_TEMP/build.log" | head -40 | while IFS= read -r l; do echo "::error::${l//%/ pct }"; done
@@ -124,7 +137,7 @@ jobs:
             -F "apk=@$apk;type=application/vnd.android.package-archive" \
             -F "version_code=$code" \
             -F "version_name=1.0.$code" \
-            -F "notes=Built from commit ${GITHUB_SHA::7}." \
+            -F "notes=Android API ${ANDROID_API}. Built from commit ${GITHUB_SHA::7}." \
             -w ' HTTP %{http_code}')
           echo "$resp"
           case "$resp" in

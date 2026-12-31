@@ -247,6 +247,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var updating by mutableStateOf(false)
         private set
 
+    private var waitingForUpdatePermission = false
+    fun resumeUpdate(ctx: android.content.Context) {
+        if (waitingForUpdatePermission) {
+            waitingForUpdatePermission = false
+            if (gh.easthoodfarms.app.data.Updater.canInstall(ctx)) startUpdate(ctx)
+            else updateStatus = "Update permission was not granted. You can try again."
+        } else checkForUpdate()
+    }
+
     /** Looks for a newer published build. Quiet when offline or when nothing newer exists. */
     fun checkForUpdate() {
         if (updating) return
@@ -260,30 +269,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val info = update ?: return
         if (updating) return
         if (!gh.easthoodfarms.app.data.Updater.canInstall(ctx)) {
-            updateStatus = "First allow Eastward Farms to install updates. Turn on the switch on the page that opens, then come back and press Update now again."
+            waitingForUpdatePermission = true
+            updateStatus = "Allow Eastward Farms to install updates once, then return. Your update will continue automatically."
             gh.easthoodfarms.app.data.Updater.openInstallPermission(ctx)
             return
         }
         viewModelScope.launch {
+            gh.easthoodfarms.app.data.Updater.installStatus.value = null
             updating = true
+            var submitted = false
             updateStatus = "Downloading the update. Please wait."
             try {
                 val file = gh.easthoodfarms.app.data.Updater.download(ctx, info) { pct ->
                     updateStatus = "Downloading the update: $pct percent."
                 }
-                updateStatus = "Download finished. Confirm the install on the next screen."
-                gh.easthoodfarms.app.data.Updater.install(ctx, file)
+                updateStatus = "Download verified. Installing the update."
+                gh.easthoodfarms.app.data.Updater.install(ctx, file, info.code)
+                submitted = true
             } catch (e: gh.easthoodfarms.app.data.ApiException) {
                 updateStatus = e.message
             } catch (e: Exception) {
                 updateStatus = "The update could not be installed. Try again."
             } finally {
-                updating = false
+                if (!submitted) updating = false
             }
         }
     }
 
     init {
+        viewModelScope.launch {
+            gh.easthoodfarms.app.data.Updater.installStatus.collect { status ->
+                if (status != null) {
+                    updateStatus = status
+                    if (status.startsWith("Android did not") || status == "Update installed.") updating = false
+                }
+            }
+        }
         app.onSessionEnded = {
             me = null
             staff = emptyList()

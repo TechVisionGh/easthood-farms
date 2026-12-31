@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.core.content.FileProvider
+import android.app.PendingIntent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import kotlinx.coroutines.flow.MutableStateFlow
 import gh.easthoodfarms.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,9 +31,10 @@ data class UpdateInfo(
 /**
  * In-app updates. The build server publishes the newest APK and a small latest.json to a public storage bucket.
  * The app reads latest.json, downloads the APK, checks its fingerprint and then hands it to Android's installer.
- * Android always asks the person to confirm; an app cannot install itself silently.
+ * Android 12+ may permit a signed self-update without another confirmation. Android makes the final decision.
  */
 object Updater {
+    internal val installStatus = MutableStateFlow<String?>(null)
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -57,13 +61,17 @@ object Updater {
                 if (!r.isSuccessful) return@withContext null
                 val j = JSONObject(r.body?.string().orEmpty())
                 val apk = j.optString("apk")
-                if (apk.isBlank() || !j.has("version_code")) return@withContext null
+                val code = j.optInt("version_code", 0)
+                val sha = j.optString("sha256").lowercase()
+                val size = j.optLong("size", 0L)
+                if (code <= 0 || apk != "easthood-farms-$code.apk" ||
+                    !sha.matches(Regex("[0-9a-f]{64}")) || size !in 1L..200_000_000L) return@withContext null
                 UpdateInfo(
-                    code = j.getInt("version_code"),
+                    code = code,
                     name = j.optString("version_name"),
                     apkUrl = base + apk,
-                    sha256 = j.optString("sha256").lowercase(),
-                    size = j.optLong("size", 0L),
+                    sha256 = sha,
+                    size = size,
                     notes = j.optString("notes"),
                 )
             }
@@ -91,6 +99,7 @@ object Updater {
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
+                            if (done + n > info.size) throw ApiException(0, "Update download exceeded its expected size.")
                             out.write(buf, 0, n)
                             digest.update(buf, 0, n)
                             done += n
@@ -102,12 +111,15 @@ object Updater {
                     }
                 }
             }
+        } catch (e: ApiException) {
+            file.delete()
+            throw e
         } catch (e: java.io.IOException) {
             file.delete()
             throw ApiException(0, "No connection while downloading the update. Try again.")
         }
         val got = digest.digest().joinToString("") { "%02x".format(it) }
-        if (info.sha256.isNotBlank() && got != info.sha256) {
+        if (file.length() != info.size || got != info.sha256) {
             file.delete()
             throw ApiException(0, "The downloaded update did not match its fingerprint, so it was discarded. Try again.")
         }
@@ -124,12 +136,38 @@ object Updater {
         )
     }
 
-    fun install(ctx: Context, file: File) {
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-        ctx.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+    suspend fun install(ctx: Context, file: File, code: Int) = withContext(Dispatchers.IO) {
+        val app = ctx.applicationContext
+        @Suppress("DEPRECATION")
+        val archive = app.packageManager.getPackageArchiveInfo(file.path, 0)
+            ?: throw ApiException(0, "The update is not a valid Android package.")
+        @Suppress("DEPRECATION")
+        val archiveCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+        if (archive.packageName != app.packageName || archiveCode != code.toLong() || code <= installedCode(app))
+            throw ApiException(0, "The update is not the expected newer version.")
+        val installer = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(app.packageName)
+            setSize(file.length())
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, file.length()).use { output ->
+                    file.inputStream().use { it.copyTo(output) }
+                    session.fsync(output)
+                }
+                val callback = Intent(app, UpdateInstallReceiver::class.java)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val result = PendingIntent.getBroadcast(app, id, callback, flags)
+                installStatus.value = "Installing the verified update. Please wait."
+                session.commit(result.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        } finally { file.delete() }
     }
 }
