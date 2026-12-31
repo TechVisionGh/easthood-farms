@@ -710,6 +710,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "Approved. The stock can now be sold."
     }
 
+    fun withdrawStock(id: Long, note: String) = guarded {
+        api.withdrawStock(id, note.trim())
+        stockRequests = api.stockRequests()
+        message = "Pending record withdrawn. Submit a corrected record."
+    }
     fun rejectStock(id: Long, note: String) = guarded {
         api.rejectStock(id, note.trim())
         stockRequests = api.stockRequests()
@@ -850,6 +855,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = if (active) "Flock is active again." else "Flock closed. Its history stays in the records."
     }
 
+    fun removeFlock(id: Long, reason: String) = guarded {
+        api.removeFlock(id, reason.trim())
+        flockDay = emptyList()
+        flockDayDate = null
+        flocks = api.flocks()
+        flockRequests = api.flockRequests()
+        message = "Flock removed from farm records."
+    }
+
     fun submitFlockRecord(date: String, note: String, lines: List<org.json.JSONObject>) = guarded {
         val text = api.submitFlockRecord(date.trim(), note.trim(), lines)
         flocks = api.flocks()
@@ -866,6 +880,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "Approved. The bird count is updated."
     }
 
+    fun withdrawFlock(id: Long, note: String) = guarded {
+        api.withdrawFlock(id, note.trim())
+        flockRequests = api.flockRequests()
+        message = "Pending record withdrawn. Submit a corrected record."
+    }
     fun rejectFlock(id: Long, note: String) = guarded {
         api.rejectFlockRequest(id, note.trim())
         flockRequests = api.flockRequests()

@@ -44,13 +44,13 @@ export async function birdsOnHand(q: Sql, flockId: number): Promise<number> {
 export async function listFlocks(q: Sql): Promise<Row[]> {
   const rows = await q`
     select f.*, coalesce((select sum(delta) from farm.flock_movements m where m.flock_id = f.id), 0)::int as birds
-    from farm.flocks f order by f.is_active desc, f.name`;
+    from farm.flocks f where f.removed_at is null order by f.is_active desc, f.name`;
   return rows.map((f) => ({ id: f.id, name: f.name, breed: f.breed, placed_date: isoDay(f.placed_date), active: f.is_active, birds: f.birds }));
 }
 
 export async function createFlock(q: Sql, ceo: { id: number }, b: Row, ctx: Ctx): Promise<number> {
   const name = String(b.name ?? "").trim();
-  if (name.length < 2 || name.length > 60) throw new BadRequest("Give the flock a name of 2 to 60 characters, for example House 1.");
+  if (name.length < 2 || name.length > 60 || /^__removed_flock_/i.test(name)) throw new BadRequest("Give the flock a name of 2 to 60 characters, for example House 1.");
   const birds = count(b.birds, "The number of birds");
   if (birds < 1) throw new BadRequest("Enter how many birds were placed.");
   const placed = String(b.placed_date ?? "").trim() || new Date().toISOString().slice(0, 10);
@@ -76,14 +76,27 @@ export async function createFlock(q: Sql, ceo: { id: number }, b: Row, ctx: Ctx)
 }
 
 export async function updateFlock(q: Sql, ceo: { id: number }, id: number, b: Row, ctx: Ctx): Promise<void> {
-  const [f] = await q`select * from farm.flocks where id = ${id}`;
+  if (b.remove === true) {
+    const reason = String(b.reason ?? "").trim().slice(0, 300);
+    if (!reason) throw new BadRequest("Give the reason for deleting this flock.");
+    await q.begin(async (tx) => {
+      const t = tx as unknown as Sql;
+      const [row] = await t`select * from farm.flocks where id = ${id} for update`;
+      if (!row || row.removed_at) throw new NotFound();
+      await t`update farm.flocks set is_active = false, removed_at = now(), removed_name = name,
+        removed_reason = ${reason}, removed_by = ${ceo.id}, name = ${`__removed_flock_${id}`} where id = ${id}`;
+      await audit(t, ceo.id, "flock.removed", { targetType: "Flock", targetId: id, detail: { name: row.name, reason }, ctx });
+    });
+    return;
+  }
+  const [f] = await q`select * from farm.flocks where id = ${id} and removed_at is null`;
   if (!f) throw new NotFound();
   const name = b.name === undefined ? f.name : String(b.name).trim();
-  if (name.length < 2 || name.length > 60) throw new BadRequest("Give the flock a name of 2 to 60 characters.");
+  if (name.length < 2 || name.length > 60 || /^__removed_flock_/i.test(name)) throw new BadRequest("Give the flock a name of 2 to 60 characters.");
   const breed = b.breed === undefined ? f.breed : String(b.breed).trim().slice(0, 60);
   const active = b.active === undefined ? f.is_active : b.active === true;
   try {
-    await q`update farm.flocks set name = ${name}, breed = ${breed}, is_active = ${active} where id = ${id}`;
+    await q`update farm.flocks set name = ${name}, breed = ${breed}, is_active = ${active} where id = ${id} and removed_at is null`;
   } catch (e) {
     if (isUniqueViolation(e)) throw new RuleError("A flock with that name already exists.");
     throw e;
@@ -161,7 +174,7 @@ async function weightGainKg(q: Sql, flockId: number, birds: number): Promise<num
 
 // ---- feed and the feed-conversion ratio (FCR) ----
 export async function recordFeed(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
-  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const kgNum = Number(String(b.kg ?? "").trim());
   if (!Number.isFinite(kgNum) || kgNum <= 0) throw new BadRequest("Enter the feed given, in kilograms, for example 50.");
@@ -179,7 +192,7 @@ export async function recordFeed(q: Sql, user: { id: number }, flockId: number, 
 }
 
 export async function flockFeed(q: Sql, flockId: number): Promise<Row> {
-  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const entries = await q`select id, record_date, kg, cost, note from farm.feed_entries where flock_id = ${flockId} order by record_date desc, id desc limit 100`;
   const [tot] = await q`select coalesce(sum(kg), 0)::text as kg, coalesce(sum(cost), 0)::text as cost from farm.feed_entries where flock_id = ${flockId}`;
@@ -206,7 +219,7 @@ export async function flockFeed(q: Sql, flockId: number): Promise<Row> {
 const HEALTH_KINDS = ["VACCINE", "TREATMENT", "CHECK", "OTHER"];
 
 export async function recordHealth(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
-  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const kind = String(b.kind ?? "").trim().toUpperCase();
   if (!HEALTH_KINDS.includes(kind)) throw new BadRequest("Choose vaccine, treatment, check-up or other.");
@@ -231,7 +244,7 @@ export async function recordHealth(q: Sql, user: { id: number }, flockId: number
 }
 
 export async function flockHealth(q: Sql, flockId: number): Promise<Row> {
-  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const rows = await q`select h.id, h.record_date, h.kind, h.name, h.cost, h.next_due, h.note,
       case when exists (select 1 from farm.health_events n where n.flock_id=h.flock_id and n.kind=h.kind
@@ -250,7 +263,7 @@ export async function flockHealth(q: Sql, flockId: number): Promise<Row> {
 
 // ---- weight and growth ----
 export async function recordWeight(q: Sql, user: { id: number }, flockId: number, b: Row, ctx: Ctx): Promise<number> {
-  const [flock] = await q`select id, name from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const grams = Number(String(b.grams ?? "").trim());
   if (!Number.isInteger(grams) || grams <= 0) throw new BadRequest("Enter the average weight in grams, for example 1800.");
@@ -268,7 +281,7 @@ export async function recordWeight(q: Sql, user: { id: number }, flockId: number
 }
 
 export async function flockWeight(q: Sql, flockId: number): Promise<Row> {
-  const [flock] = await q`select id, name, breed, placed_date from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name, breed, placed_date from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const rows = await q`select id, record_date, grams, sample, note from farm.weight_entries where flock_id = ${flockId} order by record_date asc, id asc`;
   let latest = "", first = "", gain = "", dailyGain = "";
@@ -293,7 +306,7 @@ export async function flockWeight(q: Sql, flockId: number): Promise<Row> {
 
 // ---- per-flock profit ----
 export async function flockProfit(q: Sql, flockId: number): Promise<Row> {
-  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId}`;
+  const [flock] = await q`select id, name, breed from farm.flocks where id = ${flockId} and removed_at is null`;
   if (!flock) throw new NotFound("That flock was not found.");
   const { eggPrice, birdPrice } = await getFlockPrices(q);
   const [eg] = await q`select coalesce(sum(eggs), 0)::text as egg_count, coalesce(sum(least(eggs, eggs_cracked)), 0)::text as cracked,
@@ -344,7 +357,7 @@ export async function listFlockRequests(q: Sql, user: { id: number; role: string
     select r.*, f.name as flock, s.username as submitter, d.username as decider
     from farm.flock_requests r join farm.flocks f on f.id = r.flock_id
     join farm.employees s on s.id = r.submitted_by left join farm.employees d on d.id = r.decided_by
-    where (${all} or r.submitted_by = ${user.id}) and (r.status = 'PENDING' or r.decided_at > now() - interval '30 days')
+    where f.removed_at is null and (${all} or r.submitted_by = ${user.id}) and (r.status = 'PENDING' or r.decided_at > now() - interval '30 days')
     order by (r.status = 'PENDING') desc, r.submitted_at desc limit 200`;
   return rows.map(flockRequestJson);
 }
@@ -375,7 +388,7 @@ export async function submitFlockRecord(q: Sql, user: { id: number; role: string
   await q.begin(async (tx) => {
     const t = tx as unknown as Sql;
     for (const l of lines) {
-      const [f] = Number.isInteger(l.flockId) ? await t`select id, is_active, placed_date from farm.flocks where id = ${l.flockId}` : [];
+      const [f] = Number.isInteger(l.flockId) ? await t`select id, is_active, placed_date from farm.flocks where id = ${l.flockId} and removed_at is null for update` : [];
       if (!f || !f.is_active) throw new BadRequest("Choose a flock from the list.");
       if (date < isoDay(f.placed_date)) throw new BadRequest("That date is before the flock was placed.");
       let id: number;
@@ -403,7 +416,8 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
     const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
     if (!r) throw new NotFound();
     if (r.status !== "PENDING") throw new RuleError("That record has already been decided.");
-    await t`select id from farm.flocks where id = ${r.flock_id} for update`;
+    const [flock] = await t`select id from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
+    if (!flock) throw new NotFound();
     const pick = (k: string, what: string) => (b[k] === undefined || b[k] === null || b[k] === "" ? r[k] : count(b[k], what));
     const deaths = pick("deaths", "Deaths"), culled = pick("culled", "Culled"), sold = pick("sold", "Birds sold"), added = pick("added", "Birds added");
     let gl = parseCents(r.eggs_large) ?? 0, gm = parseCents(r.eggs_medium) ?? 0, gs = parseCents(r.eggs_small) ?? 0, gc = parseCents(r.eggs_cracked) ?? 0;
@@ -438,11 +452,11 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
   });
 }
 
-export async function rejectFlockRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx): Promise<void> {
+export async function rejectFlockRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx, ownOnly = false): Promise<void> {
   const why = note.trim().slice(0, 300);
   if (!why) throw new BadRequest("Give a short reason so the manager knows what to fix.");
   const [r] = await q`update farm.flock_requests set status = 'REJECTED', decided_by = ${ceo.id}, decided_at = now(), decision_note = ${why}
-    where id = ${id} and status = 'PENDING' returning id`;
+    where id = ${id} and status = 'PENDING' and (${!ownOnly} or submitted_by = ${ceo.id}) returning id`;
   if (!r) throw new RuleError("That record has already been decided or does not exist.");
-  await audit(q, ceo.id, "flock.rejected", { targetType: "FlockRequest", targetId: id, ctx });
+  await audit(q, ceo.id, ownOnly ? "flock.withdrawn" : "flock.rejected", { targetType: "FlockRequest", targetId: id, ctx });
 }

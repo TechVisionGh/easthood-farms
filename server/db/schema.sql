@@ -352,6 +352,10 @@ CREATE TABLE flocks (
     breed       VARCHAR(60) NOT NULL DEFAULT '',
     placed_date DATE NOT NULL,
     is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+    removed_at  DATETIME(3) NULL,
+    removed_name VARCHAR(60) NULL,
+    removed_reason VARCHAR(300) NULL,
+    removed_by INT NULL,
     created_by  INT NOT NULL,
     created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     CONSTRAINT flock_creator_fk FOREIGN KEY (created_by) REFERENCES employees (id) ON DELETE RESTRICT

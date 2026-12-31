@@ -720,6 +720,10 @@ export function createApp() {
     await approveRequest(db(), req.user, Number(req.params.id), req.body?.quantity, ctxOf(req));
     res.json({ ok: true });
   });
+  route("post", "/stock/requests/:id/withdraw", MANAGERS, async (req, res) => {
+    await rejectRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req), true);
+    res.json({ ok: true });
+  });
   route("post", "/stock/requests/:id/reject", CEO_PLUS, async (req, res) => {
     await rejectRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req));
     res.json({ ok: true });
@@ -736,6 +740,10 @@ export function createApp() {
   route("get", "/flocks/requests", MANAGERS, async (req, res) => res.json({ requests: await listFlockRequests(db(), req.user) }));
   route("post", "/flocks/requests/:id/approve", CEO_PLUS, async (req, res) => {
     await approveFlockRequest(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
+    res.json({ ok: true });
+  });
+  route("post", "/flocks/requests/:id/withdraw", MANAGERS, async (req, res) => {
+    await rejectFlockRequest(db(), req.user, Number(req.params.id), String(req.body?.note ?? ""), ctxOf(req), true);
     res.json({ ok: true });
   });
   route("post", "/flocks/requests/:id/reject", CEO_PLUS, async (req, res) => {

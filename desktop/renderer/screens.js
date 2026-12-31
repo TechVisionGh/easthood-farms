@@ -667,7 +667,7 @@ function StockRequest({ r }) {
   const [v, bind] = useForm({ counted: "", reason: "" });
   return html`<${Card} title=${`${kindLabel(r.kind)}: ${r.quantity} ${r.unit} of ${r.product}`}>
     <p>By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.note ? ` Note: ${r.note}` : ""}</p>
-    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p>` : html`
+    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p><${Field} label="Reason for deleting pending record" ...${bind("reason")}/><${Btn} secondary enabled=${free() && v.reason.trim()} onClick=${() => V.withdrawStock(r.id, v.reason)}>Withdraw pending record<//>` : html`
       <${Field} label=${`Quantity you counted (leave empty to accept ${r.quantity})`} mode="decimal" ...${bind("counted")} />
       <${Btn} enabled=${free()} onClick=${() => V.approveStock(r.id, v.counted)}>Approve ${kindLabel(r.kind).toLowerCase()} for ${r.product}<//>
       <${Field} label="Reason, if you reject" ...${bind("reason")} />
@@ -883,6 +883,8 @@ const flockSummary = (r) => `deaths ${r.deaths}, culled ${r.culled}, sold ${r.so
 
 function Flocks() {
   useLoad(V.loadFlocks);
+  const [removing, setRemoving] = useState(null);
+  const [removeReason, setRemoveReason] = useState("");
   const [v, bind, , set] = useForm({ name: "", breed: "", birds: "", placed: today() });
   const waiting = vm.flockRequests.filter((r) => r.status === "PENDING");
   const history = vm.flockRequests.filter((r) => r.status !== "PENDING");
@@ -906,7 +908,8 @@ function Flocks() {
       <${Btn} secondary onClick=${() => V.go("FlockWeight", { id: f.id })}>Weight & growth<//>
       <${Btn} secondary onClick=${() => V.go("FlockProfit", { id: f.id })}>Profit<//>
       <${Btn} secondary onClick=${() => V.go("FlockInsights", { id: f.id })}>Performance & biosecurity<//>
-      ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//>`}<//>`)}<//>
+      ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//><${Btn} secondary enabled=${free()} onClick=${() => { setRemoving(f); setRemoveReason(""); }}>Delete flock ${f.name}<//>`}<//>`)}<//>
+    ${removing && html`<${Dialog} title=${`Delete flock ${removing.name}`} onClose=${() => setRemoving(null)}>${(close) => html`<p>This removes the flock and its production records from daily operations and reports. The audit history is kept. Only use this for test or incorrect flocks.</p><${Field} label="Reason for deleting" value=${removeReason} onInput=${setRemoveReason}/><${Actions}><${Btn} danger enabled=${free() && !!removeReason.trim()} onClick=${async () => { if (await V.removeFlock(removing.id, removeReason)) close(); }}>Confirm delete flock<//><${Btn} secondary onClick=${close}>Cancel<//><//>`}<//>`}
     ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("FlockPrices")}>Set egg & bird prices (for profit)<//><//>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
       <${Field} label="Name, for example House 1" ...${bind("name")} /><${Field} label="Breed (optional)" ...${bind("breed")} />
@@ -928,7 +931,7 @@ function FlockRequest({ r }) {
   const approve = () => V.approveFlock(r.id, Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()])));
   return html`<${Card} title=${`${r.flock}, ${r.record_date}`}>
     <p>${flockSummary(r)}. By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.cause ? ` Cause given: ${r.cause}.` : ""}</p>
-    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p>` : html`
+    ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p><${Field} label="Reason for deleting pending record" value=${reason} onInput=${setReason}/><${Btn} secondary enabled=${free() && reason.trim()} onClick=${() => V.withdrawFlock(r.id, reason)}>Withdraw pending record<//>` : html`
       <p>Leave a box empty to accept what the manager sent. Type a number only to correct it.</p>
       <${Field} label="Deaths you counted" mode="numeric" ...${bind("deaths")} /><${Field} label="Culled you counted" mode="numeric" ...${bind("culled")} />
       <${Field} label="Birds sold you confirm" mode="numeric" ...${bind("sold")} /><${Field} label="Birds added you confirm" mode="numeric" ...${bind("added")} />

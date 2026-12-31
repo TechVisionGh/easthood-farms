@@ -373,6 +373,11 @@ export const approveStock = (id, counted) => guarded(async () => {
   await Promise.all([products(), stockRequests(), alerts()]);
   say("Approved. The stock can now be sold.");
 });
+export const withdrawStock = (id, note) => guarded(async () => {
+  await post(`stock/requests/${id}/withdraw`, { note: note.trim() });
+  await stockRequests();
+  say("Pending record withdrawn. You can submit a corrected record.");
+});
 export const rejectStock = (id, note) => guarded(async () => {
   await post(`stock/requests/${id}/reject`, { note: note.trim() });
   await stockRequests();
@@ -473,6 +478,12 @@ export const setFlockActive = (id, active) => guarded(async () => {
   await flocks();
   say(active ? "Flock is active again." : "Flock closed. Its history stays in the records.");
 });
+export const removeFlock = (id, reason) => guarded(async () => {
+  await post(`flocks/${id}`, { remove: true, reason: reason.trim() });
+  set({ flockDay: [], flockDays: {} });
+  await flocks();
+  say("Flock removed from farm records.");
+});
 export const submitFlockRecord = (date, note, lines) => guarded(async () => {
   const r = await post("flocks/record", { date, note: note.trim(), lines });
   back();
@@ -482,6 +493,11 @@ export const approveFlock = (id, changes) => guarded(async () => {
   await post(`flocks/requests/${id}/approve`, changes);
   await flocks();
   say("Approved. The bird count is updated.");
+});
+export const withdrawFlock = (id, note) => guarded(async () => {
+  await post(`flocks/requests/${id}/withdraw`, { note: note.trim() });
+  await flocks();
+  say("Pending record withdrawn. You can submit a corrected record.");
 });
 export const rejectFlock = (id, note) => guarded(async () => {
   await post(`flocks/requests/${id}/reject`, { note: note.trim() });

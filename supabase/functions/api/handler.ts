@@ -743,6 +743,11 @@ route("POST", "stock/requests/:id/approve", CEO_ONLY, async ({ sql, user, ctx, p
   return json({ ok: true });
 });
 
+route("POST", "stock/requests/:id/withdraw", MANAGERS, async ({ sql, user, ctx, params, body }) => {
+  const b = await body();
+  await rejectRequest(sql, user, Number(params[0]), String(b.note ?? ""), ctx, true);
+  return json({ ok: true });
+});
 route("POST", "stock/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
   const b = await body();
   await rejectRequest(sql, user, Number(params[0]), String(b.note ?? ""), ctx);
@@ -764,6 +769,11 @@ route("POST", "flocks/record", MANAGERS, async ({ sql, user, ctx, body }) => {
 route("GET", "flocks/requests", MANAGERS, async ({ sql, user }) => json({ requests: await listFlockRequests(sql, user) }));
 route("POST", "flocks/requests/:id/approve", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
   await approveFlockRequest(sql, user, Number(params[0]), await body(), ctx);
+  return json({ ok: true });
+});
+route("POST", "flocks/requests/:id/withdraw", MANAGERS, async ({ sql, user, ctx, params, body }) => {
+  const b = await body();
+  await rejectFlockRequest(sql, user, Number(params[0]), String(b.note ?? ""), ctx, true);
   return json({ ok: true });
 });
 route("POST", "flocks/requests/:id/reject", CEO_ONLY, async ({ sql, user, ctx, params, body }) => {
