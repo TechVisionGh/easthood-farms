@@ -23,7 +23,8 @@ test("money is worked out exactly, like the server", async () => {
   for (const bad of ["", ".", "abc", "1,000", "1e3"]) assert.equal(f.cents(bad), null);
   assert.equal(f.times(f.cents("2.5"), f.cents("45.50")), 11375);
   assert.equal(f.two(-5), "-0.05");
-  assert.equal(f.today(new Date(2026, 0, 5)), "2026-01-05");
+  assert.equal(f.today(new Date("2026-01-05T23:59:59Z")), "2026-01-05");
+  assert.equal(f.today(new Date("2026-01-06T00:01:00+02:00")), "2026-01-05");
   assert.deepEqual(f.eggCrates(["200", "120", "60", "30"]), { eggs: 410, crates: 13, loose: 20 });
   assert.deepEqual(f.eggCrates(["0", "", "", ""]), { eggs: 0, crates: 0, loose: 0 });
 });

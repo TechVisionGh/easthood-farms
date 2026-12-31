@@ -110,7 +110,7 @@ private fun RequestCard(vm: AppViewModel, r: StockRequest, isCeo: Boolean) {
 @Composable
 fun RecordStockScreen(vm: AppViewModel) {
     val isCeo = vm.me?.isCeoLike == true
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     var got by remember { mutableStateOf(mapOf<Long, String>()) }
     var lost by remember { mutableStateOf(mapOf<Long, String>()) }
@@ -246,14 +246,14 @@ private fun ProductCard(vm: AppViewModel, p: Product) {
 @Composable
 fun ReportsScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
-    val today = java.time.LocalDate.now().toString()
+    val today = farmToday().toString()
     var from by rememberSaveable { mutableStateOf(today) }
     var to by rememberSaveable { mutableStateOf(today) }
     val isCeo = vm.me?.isCeoLike == true
 
     ScreenScaffold("Reports", vm) {
         Text(
-            "Reports open in Excel or Google Sheets. After you press a button, choose where to save or send the file. " +
+            "Reports open in Excel or Google Sheets. On Android 10 and newer, reports are saved in Downloads / Eastward Farms before sharing. Daily stock and flock reports cover up to 62 days per file. Stock on hand and credit owed show current balances. " +
                 if (isCeo) "You see every cashier." else "You see your own cashiers' sales.",
         )
         Section("Dates (year-month-day)") {

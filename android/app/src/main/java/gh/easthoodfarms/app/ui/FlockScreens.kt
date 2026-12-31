@@ -39,7 +39,7 @@ fun FlocksScreen(vm: AppViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
     var breed by rememberSaveable { mutableStateOf("") }
     var birds by rememberSaveable { mutableStateOf("") }
-    var placed by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var placed by rememberSaveable { mutableStateOf(farmToday().toString()) }
 
     ScreenScaffold("Birds", vm) {
         Text(
@@ -175,7 +175,7 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
 @Composable
 fun RecordFlocksScreen(vm: AppViewModel) {
     val isCeo = vm.me?.isCeoLike == true
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var note by rememberSaveable(date) { mutableStateOf("") }
     var selectedFlock by rememberSaveable(date) { mutableStateOf(0L) }
     var deaths by remember(date) { mutableStateOf(mapOf<Long, String>()) }
@@ -288,7 +288,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
 fun FlockFeedScreen(vm: AppViewModel, id: Long) {
     var kg by rememberSaveable { mutableStateOf("") }
     var cost by rememberSaveable { mutableStateOf("") }
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(id) { vm.loadFlockFeed(id) }
     val f = vm.flockFeed
@@ -329,7 +329,7 @@ fun FlockEnvironmentScreen(vm: AppViewModel, id: Long) {
     var water by rememberSaveable(id) { mutableStateOf("") }
     var temperature by rememberSaveable(id) { mutableStateOf("") }
     var humidity by rememberSaveable(id) { mutableStateOf("") }
-    var date by rememberSaveable(id) { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable(id) { mutableStateOf(farmToday().toString()) }
     var note by rememberSaveable(id) { mutableStateOf("") }
     LaunchedEffect(id) { vm.loadFlockEnvironment(id) }
     val f = vm.flockEnvironment?.takeIf { it.flockId == id }
@@ -368,7 +368,7 @@ fun FlockHealthScreen(vm: AppViewModel, id: Long) {
     var kind by rememberSaveable { mutableStateOf("VACCINE") }
     var name by rememberSaveable { mutableStateOf("") }
     var cost by rememberSaveable { mutableStateOf("") }
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var nextDue by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(id) { vm.loadFlockHealth(id) }
@@ -413,7 +413,7 @@ fun FlockHealthScreen(vm: AppViewModel, id: Long) {
 fun FlockWeightScreen(vm: AppViewModel, id: Long) {
     var grams by rememberSaveable { mutableStateOf("") }
     var sample by rememberSaveable { mutableStateOf("") }
-    var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
     var note by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(id) { vm.loadFlockWeight(id) }
     val f = vm.flockWeight

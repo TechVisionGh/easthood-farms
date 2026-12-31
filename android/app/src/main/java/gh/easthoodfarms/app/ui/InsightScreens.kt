@@ -22,7 +22,7 @@ fun FlockInsightsScreen(vm: AppViewModel, id: Long) {
     LaunchedEffect(id) { vm.loadFlockInsights(id) }
     val f = vm.flockInsights?.takeIf { it.id == id }
     var kind by rememberSaveable(id) { mutableStateOf("Cleaning") }
-    var date by rememberSaveable(id) { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var date by rememberSaveable(id) { mutableStateOf(farmToday().toString()) }
     var reference by rememberSaveable(id) { mutableStateOf("") }
     var note by rememberSaveable(id) { mutableStateOf("") }
     var issue by rememberSaveable(id) { mutableStateOf(false) }
