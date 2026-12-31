@@ -387,7 +387,8 @@ export async function submitFlockRecord(q: Sql, user: { id: number; role: string
   const ids: number[] = [];
   await q.begin(async (tx) => {
     const t = tx as unknown as Sql;
-    for (const l of lines) {
+    // Lock flocks in a consistent order; a CEO's entire save is one transaction.
+    for (const l of lines.sort((a, b) => a.flockId - b.flockId)) {
       const [f] = Number.isInteger(l.flockId) ? await t`select id, is_active, placed_date from farm.flocks where id = ${l.flockId} and removed_at is null for update` : [];
       if (!f || !f.is_active) throw new BadRequest("Choose a flock from the list.");
       if (date < isoDay(f.placed_date)) throw new BadRequest("That date is before the flock was placed.");
@@ -405,14 +406,16 @@ export async function submitFlockRecord(q: Sql, user: { id: number; role: string
       ids.push(id);
       await audit(t, user.id, "flock.requested", { targetType: "FlockRequest", targetId: id, detail: { flock: l.flockId, date }, ctx });
     }
+    if (user.role === "CEO") for (const id of ids) await applyFlockRequest(t, user, id, {}, ctx);
   });
-  if (user.role === "CEO") for (const id of ids) await approveFlockRequest(q, user, id, {}, ctx);
   return ids.length;
 }
 
 export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: number, b: Row, ctx: Ctx): Promise<{ added: Row[]; missing: string[] }> {
-  return await q.begin(async (tx) => {
-    const t = tx as unknown as Sql;
+  return await q.begin(async (tx) => applyFlockRequest(tx as unknown as Sql, ceo, id, b, ctx)) as { added: Row[]; missing: string[] };
+}
+
+async function applyFlockRequest(t: Sql, ceo: { id: number }, id: number, b: Row, ctx: Ctx): Promise<{ added: Row[]; missing: string[] }> {
     const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
     if (!r) throw new NotFound();
     if (r.status !== "PENDING") throw new RuleError("That record has already been decided.");
@@ -451,7 +454,6 @@ export async function approveFlockRequest(q: Sql, ceo: { id: number }, id: numbe
     });
     // The approved eggs go into stock in the same step, so the daily record is the only place eggs are typed.
     return await eggsIntoStock(t, { ...r, flock_name: flock.name }, { gl, gm, gs }, ceo.id, ctx);
-  }) as { added: Row[]; missing: string[] };
 }
 
 export async function rejectFlockRequest(q: Sql, ceo: { id: number }, id: number, note: string, ctx: Ctx, ownOnly = false): Promise<void> {
