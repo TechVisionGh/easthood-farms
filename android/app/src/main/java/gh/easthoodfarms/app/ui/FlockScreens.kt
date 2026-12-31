@@ -164,16 +164,17 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
 fun RecordFlocksScreen(vm: AppViewModel) {
     val isCeo = vm.me?.isCeoLike == true
     var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
-    var note by rememberSaveable { mutableStateOf("") }
-    var deaths by remember { mutableStateOf(mapOf<Long, String>()) }
-    var cause by remember { mutableStateOf(mapOf<Long, String>()) }
-    var culled by remember { mutableStateOf(mapOf<Long, String>()) }
-    var sold by remember { mutableStateOf(mapOf<Long, String>()) }
-    var added by remember { mutableStateOf(mapOf<Long, String>()) }
-    var egLarge by remember { mutableStateOf(mapOf<Long, String>()) }
-    var egMedium by remember { mutableStateOf(mapOf<Long, String>()) }
-    var egSmall by remember { mutableStateOf(mapOf<Long, String>()) }
-    var egCracked by remember { mutableStateOf(mapOf<Long, String>()) }
+    var note by rememberSaveable(date) { mutableStateOf("") }
+    var selectedFlock by rememberSaveable(date) { mutableStateOf(0L) }
+    var deaths by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var cause by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var culled by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var sold by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var added by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var egLarge by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var egMedium by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var egSmall by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var egCracked by remember(date) { mutableStateOf(mapOf<Long, String>()) }
     // The opening count comes from the records. Nobody types it.
     LaunchedEffect(date) { if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(date)) vm.loadFlockDay(date) }
 
@@ -182,8 +183,10 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     fun eggsTyped(id: Long) = e(egLarge[id]) + e(egMedium[id]) + e(egSmall[id]) + e(egCracked[id])
     fun numericFields(id: Long) = listOf(deaths[id], culled[id], sold[id], added[id], egLarge[id], egMedium[id], egSmall[id], egCracked[id])
     fun hasEntry(id: Long) = numericFields(id).any { !it.isNullOrBlank() }
-    val anything = vm.flockDay.any { hasEntry(it.id) }
-    val valid = vm.flockDay.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
+    val datedFlocks = vm.flockDay.filter { it.date == date }
+    val shownFlocks = datedFlocks.filter { selectedFlock == 0L || it.id == selectedFlock }
+    val anything = shownFlocks.any { hasEntry(it.id) }
+    val valid = shownFlocks.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
 
     ScreenScaffold("Daily bird record", vm) {
         Text(
@@ -191,12 +194,23 @@ fun RecordFlocksScreen(vm: AppViewModel) {
             else "Enter what happened on the day. The opening number of birds fills in by itself from the day before. The count only changes after the CEO approves.",
         )
         Field("Date (year-month-day)", date, { date = it }, KeyboardType.Ascii)
-        if (vm.flockDay.isEmpty() && !vm.busy) Text("There are no flocks for this date. The CEO adds flocks under Birds.")
-        vm.flockDay.forEach { f ->
+        if (datedFlocks.isEmpty() && !vm.busy) Text("No flock records available for this date. Check the date or ask your General Manager to add flocks.")
+        if (datedFlocks.isNotEmpty()) {
+            Section("Select flock or batch") {
+                (listOf(0L to "All flocks") + datedFlocks.map { it.id to it.name }).forEach { (id, label) ->
+                    Row(Modifier.fillMaxWidth().selectable(selectedFlock == id, role = Role.RadioButton, onClick = { selectedFlock = id }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selectedFlock == id, onClick = null)
+                        Text(label)
+                    }
+                }
+            }
+        }
+        shownFlocks.forEach { f ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(f.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("Opening birds: ${f.opening}")
+                    Text("Opening birds: ${f.opening}. Available birds: ${f.closing}.")
                     if (f.deaths + f.culled + f.sold + f.added > 0 || f.eggs != "0.00") {
                         Text("Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}; eggs ${f.eggs.substringBefore('.')} (L ${f.eggsLarge.substringBefore('.')}, M ${f.eggsMedium.substringBefore('.')}, S ${f.eggsSmall.substringBefore('.')}, cracked ${f.eggsCracked.substringBefore('.')}).")
                     }
@@ -224,8 +238,9 @@ fun RecordFlocksScreen(vm: AppViewModel) {
             }
         }
         Field("Note (optional)", note, { note = it })
-        BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything && valid) {
-            val lines = vm.flockDay.filter {
+        Text(if (selectedFlock == 0L) "Submit all filled flock records. Blank flocks are skipped." else "Submit only the selected flock’s record.")
+        BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything && valid && runCatching { java.time.LocalDate.parse(date) }.isSuccess) {
+            val lines = shownFlocks.filter {
                 hasEntry(it.id)
             }.map {
                 JSONObject().put("flock_id", it.id).put("deaths", deaths[it.id].orEmpty()).put("cause", cause[it.id].orEmpty())
