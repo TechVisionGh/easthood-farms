@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -246,6 +248,8 @@ fun ReceiptScreen(vm: AppViewModel, id: Long) {
     LaunchedEffect(id) { vm.loadSale(id) }
     val sale = vm.sale?.takeIf { it.id == id }
     val ctx = LocalContext.current
+    var paper by rememberSaveable { mutableStateOf(ReceiptPaper.A5.name) }
+    val selectedPaper = ReceiptPaper.valueOf(paper)
 
     ScreenScaffold("Receipt", vm) {
         if (sale == null || !sale.isPaid) {
@@ -268,7 +272,31 @@ fun ReceiptScreen(vm: AppViewModel, id: Long) {
         Section("Eastward Farms receipt") {
             Text(text)
         }
-        BigButton("Share receipt") {
+        Section("Receipt paper size") {
+            Column(Modifier.selectableGroup()) {
+                ReceiptPaper.entries.forEach { size ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = size == selectedPaper, onClick = { paper = size.name }, role = Role.RadioButton)
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = size == selectedPaper, onClick = null)
+                        Text(size.label)
+                    }
+                }
+            }
+            Text("Select the paper loaded in the printer, then confirm your printer and size in the print dialog.")
+        }
+        BigButton("Print receipt") {
+            try {
+                printSaleReceipt(ctx, sale.reference, text, selectedPaper)
+            } catch (_: Exception) {
+                vm.say("Printing could not start. Check that a print service is enabled on this device.")
+            }
+        }
+        BigButton("Share receipt", secondary = true) {
             val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
             ctx.startActivity(Intent.createChooser(send, "Share receipt"))
         }
