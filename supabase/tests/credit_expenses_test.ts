@@ -168,3 +168,24 @@ t("reports: credit owed, expenses, summary balance and daily sheet", async () =>
   assert.match(await text("reports/summary", other.token), /Total received,0\.00/);
   assert.equal((await api("GET", "reports/summary", { token: ceo.token })).status, 200);
 });
+
+t("cashier receipts follow payment date, unpaid till sales stay separate, daily sheets cannot truncate", async () => {
+  const ceo = await makePerson("CEO");
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("30", "Report balance item", "10");
+  const make = () => api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } });
+  const prior = (await make()).body;
+  await api("POST", `sales/${prior.id}/pay/cash`, { token: cashier.token, json: { tendered: "30" } });
+  await sql`update farm.sales set created_at = now() - interval '1 day' where id = ${prior.id}`;
+  await make();
+  const cashiers = await api("GET", "reports/cashiers", { token: ceo.token });
+  assert.equal(cashiers.status, 200);
+  assert.match(await cashiers.res.clone().text(), /,0,0,1,30\.00,0\.00,30\.00/);
+  const summary = await api("GET", "reports/summary", { token: ceo.token });
+  const csv = await summary.res.clone().text();
+  assert.match(csv, /Paid-at-till sales value,0\.00/);
+  assert.match(csv, /Unpaid till sales value,30\.00/);
+  assert.match(csv, /BALANCE \(received minus spent\),30\.00/);
+  const from = new Date(Date.now() - 62 * 86400000).toISOString().slice(0, 10);
+  for (const report of ["daily", "flocks"]) assert.equal((await api("GET", `reports/${report}?from=${from}`, { token: ceo.token })).status, 400);
+});

@@ -623,6 +623,43 @@ test("the summary report balances money received against money spent", async () 
   assert.match(r.text, /BALANCE \(received minus spent\),20\.00/);
 });
 
+test("CEO multi-flock save rolls back completely when any flock is invalid", async () => {
+  const ceo = await makePerson("CEO");
+  const product = (await api("POST", "products", { token: ceo.token, json: { name: "Eggs large", unit: "crate", price: "50" } })).body.id;
+  const create = async name => (await api("POST", "flocks", { token: ceo.token, json: { name, birds: "100", placed_date: recentDate(5) } })).body.id;
+  const a = await create("First house"), b = await create("Second house");
+  const date = recentDate(1);
+  const lines = [{ flock_id: a, eggs_large: "30", deaths: "1" }, { flock_id: b, deaths: "101" }];
+  const record = () => api("POST", "flocks/record", { token: ceo.token, json: { date, lines } });
+  assert.equal((await record()).status, 409);
+  assert.equal((await api("GET", "flocks/requests", { token: ceo.token })).body.requests.length, 0);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find(p => p.id === product).available;
+  assert.equal(await available(), "0.00");
+  lines[1].deaths = "1";
+  assert.equal((await record()).status, 201);
+  assert.equal(await available(), "1.00");
+});
+
+test("cashier receipts are reported on payment date; unpaid sales are not marked paid; long daily sheets are refused", async () => {
+  const ceo = await makePerson("CEO");
+  const { cashier } = await readyCashier();
+  const product_id = await stockedProduct("30", "Report balance item");
+  const make = () => api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity: "1" }] } });
+  const prior = (await make()).body;
+  await api("POST", `sales/${prior.id}/pay/cash`, { token: cashier.token, json: { tendered: "30" } });
+  await db()`update farm.sales set created_at = ${new Date(Date.now() - 86400000)} where id = ${prior.id}`;
+  await make(); // open, unpaid sale today
+  const today = recentDate(0);
+  const cashiers = await api("GET", `reports/cashiers?from=${today}&to=${today}`, { token: ceo.token });
+  assert.equal(cashiers.status, 200);
+  assert.match(cashiers.text, /,0,0,1,30\.00,0\.00,30\.00/);
+  const summary = await api("GET", `reports/summary?from=${today}&to=${today}`, { token: ceo.token });
+  assert.match(summary.text, /Paid-at-till sales value,0\.00/);
+  assert.match(summary.text, /Unpaid till sales value,30\.00/);
+  assert.match(summary.text, /BALANCE \(received minus spent\),30\.00/);
+  for (const report of ["daily", "flocks"]) assert.equal((await api("GET", `reports/${report}?from=${recentDate(62)}&to=${today}`, { token: ceo.token })).status, 400);
+});
+
 // ---------------------------------------------------------------- password resets
 
 test("reset: a cashier asks, the CEO approves, a code is emailed to the CEO, and the cashier sets a new password", async () => {

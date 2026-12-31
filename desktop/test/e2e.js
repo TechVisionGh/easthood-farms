@@ -53,7 +53,7 @@ const signOut = async () => { await click("Sign out"); await heading("Eastward F
 
 async function main() {
   const r = await fetch(`${HOST}/api/v1/bootstrap/`, {
-    method: "POST", headers: { "x-bootstrap-token": "dev-setup" }, body: JSON.stringify({ username: "boss", password: PASSWORD, full_name: "Esi Boss" }),
+    method: "POST", headers: { "x-bootstrap-token": "dev-setup", "Content-Type": "application/json" }, body: JSON.stringify({ username: "boss", password: PASSWORD, full_name: "Esi Boss" }),
   });
   assert.ok([201, 409].includes(r.status));
   await open();
@@ -270,6 +270,13 @@ async function main() {
       }
     }
     await heading("Birds"); // Wait for the final flock submission to finish returning to the flock list.
+    await click("Daily record: send to the CEO");
+    await page.getByRole("radio", { name: "House 1", exact: true }).check();
+    await see("A record for this flock is already waiting");
+    assert.equal(await page.getByLabel("House 1 large eggs", { exact: true }).count(), 0);
+    assert.equal(await btn("Send to the CEO for approval").getAttribute("aria-disabled"), "true");
+    await click("Back");
+    await heading("Birds");
     await menu("Expenditure");
     await click("Record an expense");
     await page.getByRole("radio", { name: "Salary" }).check();
@@ -509,7 +516,7 @@ async function main() {
   await step("signing in elsewhere ends this session and says why", async () => {
     await signIn("General Manager", "boss");
     await heading("CEO home");
-    await fetch(`${HOST}/api/v1/auth/login/`, { method: "POST", body: JSON.stringify({ username: "boss", password: PASSWORD, role: "CEO" }) });
+    await fetch(`${HOST}/api/v1/auth/login/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "boss", password: PASSWORD, role: "CEO" }) });
     await menu("Team and accounts");
     await notice("Your session ended. Please sign in again.");
     await heading("Eastward Farms");

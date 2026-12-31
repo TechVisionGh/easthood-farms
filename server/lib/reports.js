@@ -36,6 +36,11 @@ export async function buildReport(q, name, user, range) {
   const hi = new Date(`${range.to}T23:59:59.999Z`);
   const out = [];
   const stamp = `${range.from}_to_${range.to}`;
+  // Never silently return an incomplete daily sheet.
+  if ((name === "flocks" || name === "daily") &&
+      (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86_400_000 >= 62) {
+    throw new BadRequest("Daily stock and flock reports cover up to 62 days at a time. Choose a shorter range and download the remaining dates separately.");
+  }
 
   if (name === "sales") {
     out.push(line(["Date", "Time", "Sale", "Status", "Cashier", "Product", "Quantity", "Unit price", "Line total", "Sale total", "Paid", "Payment methods"]));
@@ -63,9 +68,9 @@ export async function buildReport(q, name, user, range) {
       select e.username, e.full_name,
         sum(case when s.status = 'PAID' then 1 else 0 end) as paid_n,
         sum(case when s.status = 'CANCELLED' then 1 else 0 end) as cancelled_n,
-        sum(case when s.status = 'OPEN' then 1 else 0 end) as open_n,
-        coalesce(sum((select sum(p.amount) from farm.payments p where p.sale_id = s.id and p.status = 'SUCCESSFUL' and p.method = 'CASH')), 0) as cash,
-        coalesce(sum((select sum(p.amount) from farm.payments p where p.sale_id = s.id and p.status = 'SUCCESSFUL' and p.method <> 'CASH')), 0) as momo
+        sum(case when s.status in ('OPEN', 'CREDIT') then 1 else 0 end) as open_n,
+        (select coalesce(sum(p.amount), 0) from farm.payments p join farm.sales ps on ps.id = p.sale_id where ps.cashier_id = e.id and p.status = 'SUCCESSFUL' and p.method = 'CASH' and p.confirmed_at between ${lo} and ${hi}) as cash,
+        (select coalesce(sum(p.amount), 0) from farm.payments p join farm.sales ps on ps.id = p.sale_id where ps.cashier_id = e.id and p.status = 'SUCCESSFUL' and p.method <> 'CASH' and p.confirmed_at between ${lo} and ${hi}) as momo
       from farm.employees e left join farm.sales s on s.cashier_id = e.id and s.created_at between ${lo} and ${hi}
       where e.role = 'CASHIER' and (${isCeo} or e.reports_to = ${user.id})
       group by e.id order by e.username`;
@@ -123,7 +128,8 @@ export async function buildReport(q, name, user, range) {
       from farm.payments p join farm.sales s on s.id = p.sale_id join farm.employees e on e.id = s.cashier_id
       where p.status = 'SUCCESSFUL' and p.confirmed_at between ${lo} and ${hi} and (${isCeo} or e.reports_to = ${user.id})`;
     const [sold] = await q`
-      select coalesce(sum(case when s.is_credit = 0 and s.status <> 'CANCELLED' then s.total_amount else 0 end), 0) as normal,
+      select coalesce(sum(case when s.is_credit = 0 and s.status = 'PAID' then s.total_amount else 0 end), 0) as normal,
+             coalesce(sum(case when s.is_credit = 0 and s.status = 'OPEN' then s.total_amount else 0 end), 0) as unpaid,
              coalesce(sum(case when s.is_credit = 1 and s.status <> 'CANCELLED' then s.total_amount else 0 end), 0) as credit
       from farm.sales s join farm.employees e on e.id = s.cashier_id
       where s.created_at between ${lo} and ${hi} and (${isCeo} or e.reports_to = ${user.id})`;
@@ -144,6 +150,7 @@ export async function buildReport(q, name, user, range) {
     out.push(line(["Total received", fmt(cash + momo)]));
     out.push(line(["SALES MADE", ""]));
     out.push(line(["Paid-at-till sales value", fmt(parseCents(sold.normal) ?? 0)]));
+    out.push(line(["Unpaid till sales value", fmt(parseCents(sold.unpaid) ?? 0)]));
     out.push(line(["Credit sales value (not yet money)", fmt(parseCents(sold.credit) ?? 0)]));
     out.push(line(["CREDIT STILL OWED TO THE FARM (all dates)", fmt(parseCents(owing.n) ?? 0)]));
     out.push(line(["MONEY SPENT", ""]));

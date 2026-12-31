@@ -3,9 +3,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths: ["desktop/**", "supabase/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "supabase/**", "server/**", ".github/workflows/desktop.yml"]
   pull_request:
-    paths: ["desktop/**", "supabase/**"]
+    paths: ["desktop/**", "supabase/**", "server/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
 permissions:
@@ -49,8 +49,42 @@ jobs:
           name: desktop-screens
           path: shots
 
+  test-production:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: test-password
+          MARIADB_DATABASE: ef
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: server
+      - run: npm ci
+        working-directory: desktop
+      - name: Run the whole app against the production Node and MariaDB backend
+        env:
+          TEST_DATABASE_URL: mysql://root:test-password@127.0.0.1:3306/ef
+        run: |
+          node server/test/dev_server.js &
+          for i in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8787/test/emails && break; sleep 1; done
+          mkdir -p shots-production
+          cd desktop && xvfb-run -a -s "-screen 0 1400x1000x24" node test/e2e.js ../shots-production
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-production-screens
+          path: shots-production
+
   build:
-    needs: test
+    needs: [test, test-production]
     runs-on: windows-latest
     defaults:
       run:

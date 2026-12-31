@@ -233,3 +233,18 @@ t("a rejected egg record adds nothing, and the CEO's own record adds at once", a
   const audits = await sql`select 1 from farm.audit_events where action = 'stock.from_eggs'`;
   assert.ok(audits.length >= 1);
 });
+
+t("CEO multi-flock saves are atomic when later validation fails", async () => {
+  const { ceo, flockId } = await setup();
+  const product = (await api("POST", "products", { token: ceo.token, json: { name: "Eggs large", unit: "crate", price: "50" } })).body.id;
+  const other = (await api("POST", "flocks", { token: ceo.token, json: { name: "House 2", birds: "100", placed_date: day(10) } })).body.id;
+  const lines = [{ flock_id: flockId, eggs_large: "30", deaths: "1" }, { flock_id: other, deaths: "101" }];
+  const record = () => api("POST", "flocks/record", { token: ceo.token, json: { date: day(1), lines } });
+  assert.equal((await record()).status, 409);
+  assert.equal((await api("GET", "flocks/requests", { token: ceo.token })).body.requests.length, 0);
+  const available = async () => (await api("GET", "products", { token: ceo.token })).body.products.find((p: any) => p.id === product).available;
+  assert.equal(await available(), "0.00");
+  lines[1].deaths = "1";
+  assert.equal((await record()).status, 201);
+  assert.equal(await available(), "1.00");
+});

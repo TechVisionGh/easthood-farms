@@ -859,11 +859,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitFlockRecord(date: String, note: String, lines: List<org.json.JSONObject>) = guarded {
         val text = api.submitFlockRecord(date.trim(), note.trim(), lines)
-        flocks = api.flocks()
-        flockRequests = api.flockRequests()
-        flockDay = api.flockDay(date.trim())
+        // The server has saved the record. A refresh failure must not look like a failed save.
+        flockDay = emptyList()
+        flockDayDate = null
         back()
         message = text
+        try {
+            flocks = api.flocks()
+            flockRequests = api.flockRequests()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { message = "$text Saved successfully; refresh the flock list when connected." }
     }
 
     fun approveFlock(id: Long, changes: org.json.JSONObject) = guarded {

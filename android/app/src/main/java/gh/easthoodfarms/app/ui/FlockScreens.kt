@@ -197,8 +197,16 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     fun hasEntry(id: Long) = numericFields(id).any { !it.isNullOrBlank() }
     val datedFlocks = if (vm.flockDayDate == date) vm.flockDay else emptyList()
     val shownFlocks = datedFlocks.filter { selectedFlock == 0L || it.id == selectedFlock }
-    val anything = shownFlocks.any { hasEntry(it.id) }
-    val valid = shownFlocks.all { f -> numericFields(f.id).all { it.isNullOrBlank() || it.trim().matches(Regex("[0-9]+")) } }
+    val editable = shownFlocks.filter { !it.waiting && !it.recorded }
+    val anything = editable.any { hasEntry(it.id) }
+    fun closing(f: gh.easthoodfarms.app.data.FlockDay) = f.closing.toLong() + i(added[f.id]) - i(deaths[f.id]) - i(culled[f.id]) - i(sold[f.id])
+    val valid = editable.all { f ->
+        val values = numericFields(f.id)
+        values.withIndex().all { (index, value) ->
+            value.isNullOrBlank() || (value.trim().matches(Regex("[0-9]{1,7}")) &&
+                (value.trim().toLongOrNull() ?: Long.MAX_VALUE) <= if (index < 4) 5_000_000L else 999_999L)
+        } && eggsTyped(f.id) <= java.math.BigDecimal(999_999) && closing(f) >= 0
+    }
 
     ScreenScaffold("Daily record", vm) {
         Text(
@@ -227,11 +235,15 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(f.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("Opening birds: ${f.opening}. Available birds: ${f.closing}.")
-                    if (f.deaths + f.culled + f.sold + f.added > 0 || f.eggs != "0.00") {
+                    if (f.recorded) {
                         Text("Already approved for this day: deaths ${f.deaths}, culled ${f.culled}, sold ${f.sold}, added ${f.added}; eggs ${f.eggs.substringBefore('.')} (L ${f.eggsLarge.substringBefore('.')}, M ${f.eggsMedium.substringBefore('.')}, S ${f.eggsSmall.substringBefore('.')}, cracked ${f.eggsCracked.substringBefore('.')}).")
                     }
                     if (f.productionRate.isNotBlank()) Text("Production rate that day: ${f.productionRate} percent (eggs per bird). Mortality: ${f.mortality} percent.")
-                    if (f.waiting) Text("A record for this flock is already waiting for the CEO on this date.")
+                    if (f.waiting) {
+                        Text("A record for this flock is already waiting for the CEO. Open Birds: flocks and records sent to review or withdraw it.")
+                    } else if (f.recorded) {
+                        Text("This flock's daily record is approved. It cannot be submitted twice. Ask the General Manager if the approved record needs review.")
+                    } else {
                     Field("${f.name} deaths", deaths[f.id].orEmpty(), { deaths = deaths + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} cause of death, for example heat or disease (optional)", cause[f.id].orEmpty(), { cause = cause + (f.id to it) })
                     Field("${f.name} culled", culled[f.id].orEmpty(), { culled = culled + (f.id to it) }, KeyboardType.Number)
@@ -242,7 +254,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                     Field("${f.name} medium eggs", egMedium[f.id].orEmpty(), { egMedium = egMedium + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} small eggs", egSmall[f.id].orEmpty(), { egSmall = egSmall + (f.id to it) }, KeyboardType.Number)
                     Field("${f.name} cracked or broken eggs", egCracked[f.id].orEmpty(), { egCracked = egCracked + (f.id to it) }, KeyboardType.Number)
-                    val closing = f.closing + i(added[f.id]) - i(deaths[f.id]) - i(culled[f.id]) - i(sold[f.id])
+                    val closing = closing(f)
                     if (valid && listOf(egLarge[f.id], egMedium[f.id], egSmall[f.id], egCracked[f.id]).any { !it.isNullOrBlank() }) {
                         val rate = if (closing > 0) eggsTyped(f.id).multiply(java.math.BigDecimal(100)).divide(java.math.BigDecimal(closing), 1, java.math.RoundingMode.HALF_UP) else null
                         val n = eggsTyped(f.id).toBigInteger()
@@ -250,13 +262,16 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                         Text("Total eggs: $n; ${n.divide(crate)} full crates and ${n.remainder(crate)} loose eggs." + (if (rate != null) ". Production rate: $rate percent." else ""))
                     }
                     Text("Closing birds once approved: $closing")
+                    }
                 }
             }
         }
+        if (shownFlocks.isNotEmpty() && editable.isEmpty()) Text("All selected flocks already have a record for this date. Choose another date or flock.")
+        if (!valid) Text("Enter valid whole numbers. Deaths, culled and sold birds cannot exceed available birds plus additions.", color = MaterialTheme.colorScheme.error)
         Field("Note (optional)", note, { note = it })
-        Text(if (selectedFlock == 0L) "Submit all filled flock records. Blank flocks are skipped." else "Submit only the selected flock’s record.")
+        Text(if (selectedFlock == 0L) "Submit all filled, unrecorded flock records. Blank and already recorded flocks are skipped." else "Submit only the selected flock’s record.")
         BigButton(if (isCeo) "Save bird record" else "Send to the CEO for approval", enabled = !vm.busy && anything && valid && runCatching { java.time.LocalDate.parse(date) }.isSuccess) {
-            val lines = shownFlocks.filter {
+            val lines = editable.filter {
                 hasEntry(it.id)
             }.map {
                 JSONObject().put("flock_id", it.id).put("deaths", deaths[it.id].orEmpty()).put("cause", cause[it.id].orEmpty())

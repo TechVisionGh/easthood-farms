@@ -488,6 +488,8 @@ export const removeFlock = (id, reason) => guarded(async () => {
 });
 export const submitFlockRecord = (date, note, lines) => guarded(async () => {
   const r = await post("flocks/record", { date, note: note.trim(), lines });
+  const cached = { ...vm.flockDays }; delete cached[date];
+  set({ flockDays: cached, flockDay: [] });
   back();
   say(r.message);
 });
