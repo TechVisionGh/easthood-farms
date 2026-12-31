@@ -79,9 +79,8 @@ class MainActivity : FragmentActivity() {
 private fun AppRoot(vm: AppViewModel) {
     BackHandler(enabled = vm.stack.size > 1) { vm.back() }
     // Re-check our state when the app comes back to the front (for example after the manager approved KYC).
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (vm.me != null) vm.refreshMe(); vm.checkForUpdate() }
-
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (vm.me != null) vm.refreshMe(); vm.resumeUpdate(ctx) }
     // Every notice is spoken aloud for screen reader users and also gives a short buzz.
     val view = androidx.compose.ui.platform.LocalView.current
     fun speak(text: String) { @Suppress("DEPRECATION") view.announceForAccessibility(text) }

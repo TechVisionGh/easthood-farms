@@ -8,12 +8,12 @@ plugins {
 
 android {
     namespace = "gh.easthoodfarms.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "gh.easthoodfarms.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         // CI passes a number that goes up with every build. Android only lets an update install over
         // the old app when this number is higher and the signing key is the same.
         val code = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
