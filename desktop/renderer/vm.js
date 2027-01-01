@@ -453,6 +453,7 @@ const flocks = async () => {
   set({ flocks: f.flocks, flockRequests: r.requests });
 };
 export const loadFlocks = () => guarded(flocks);
+export const loadFlockApprovals = () => guarded(async () => { await Promise.all([flocks(), products()]); });
 const flockDayLoads = new Map();
 export const loadFlockDay = (date) => {
   const request = Symbol(date);
@@ -495,9 +496,10 @@ export const submitFlockRecord = (date, note, lines) => guarded(async () => {
 });
 export const approveFlock = (id, changes) => guarded(async () => {
   const r = await post(`flocks/requests/${id}/approve`, changes);
-  await flocks();
-  // The approved eggs go into stock; the backend says what it added.
-  say(`The bird count is updated. ${r?.message || "Approved."}`);
+  const message = `The bird count is updated. ${r?.message || "Approved."}`;
+  set({ flockDays: {}, flockDay: [] });
+  try { await Promise.all([flocks(), products(), stockRequests(), alerts()]); say(message); }
+  catch { say(message + " Refresh to see the latest balances."); }
 });
 export const withdrawFlock = (id, note) => guarded(async () => {
   await post(`flocks/requests/${id}/withdraw`, { note: note.trim() });

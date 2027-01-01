@@ -34,6 +34,7 @@ import gh.easthoodfarms.app.ui.ForgotPasswordScreen
 import gh.easthoodfarms.app.ui.ResetRequestsScreen
 import gh.easthoodfarms.app.ui.ResetWithCodeScreen
 import gh.easthoodfarms.app.ui.FlocksScreen
+import gh.easthoodfarms.app.ui.FlockApprovalsScreen
 import gh.easthoodfarms.app.ui.FlockFeedScreen
 import gh.easthoodfarms.app.ui.FlockEnvironmentScreen
 import gh.easthoodfarms.app.ui.FlockInsightsScreen
@@ -166,6 +167,7 @@ private fun AppRoot(vm: AppViewModel) {
         }
         Screen.RecordStock -> RecordStockScreen(vm)
         Screen.Flocks -> FlocksScreen(vm)
+        Screen.FlockApprovals -> FlockApprovalsScreen(vm)
         Screen.RecordFlocks -> RecordFlocksScreen(vm)
         is Screen.FlockEnvironmentScreen -> FlockEnvironmentScreen(vm, s.id)
         is Screen.FlockFeedScreen -> FlockFeedScreen(vm, s.id)

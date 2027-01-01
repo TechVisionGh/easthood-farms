@@ -468,6 +468,8 @@ data class FlockRequest(
     val id: Long, val flock: String, val recordDate: String, val deaths: Int, val culled: Int, val sold: Int, val added: Int,
     val eggs: String, val cause: String, val status: String, val submittedBy: String, val submittedAt: String, val decisionNote: String,
     val eggsLarge: String = "0.00", val eggsMedium: String = "0.00", val eggsSmall: String = "0.00", val eggsCracked: String = "0.00",
+    val openingBirds: Long? = null, val availableBeforeRecord: Long? = null, val closingBirds: Long? = null,
+    val mortalityRate: String? = null, val productionRate: String? = null,
 ) {
     val statusLabel get() = when (status) { "PENDING" -> "Waiting for the CEO"; "APPROVED" -> "Approved"; else -> "Rejected" }
 }
@@ -478,6 +480,10 @@ fun JSONObject.toFlockRequest(): FlockRequest = FlockRequest(
     eggsLarge = optString("eggs_large", "0.00"), eggsMedium = optString("eggs_medium", "0.00"), eggsSmall = optString("eggs_small", "0.00"), eggsCracked = optString("eggs_cracked", "0.00"),
     cause = optString("cause", ""), status = getString("status"), submittedBy = optString("submitted_by", ""),
     submittedAt = getString("submitted_at"), decisionNote = optString("decision_note", ""),
+    openingBirds = if (has("opening_birds") && !isNull("opening_birds")) getLong("opening_birds") else null,
+    availableBeforeRecord = if (has("available_before_record") && !isNull("available_before_record")) getLong("available_before_record") else null,
+    closingBirds = if (has("closing_birds") && !isNull("closing_birds")) getLong("closing_birds") else null,
+    mortalityRate = str("mortality_rate"), productionRate = str("production_rate"),
 )
 
 data class VaccineReminder(val flockId: Long, val flock: String, val name: String, val date: String, val status: String)

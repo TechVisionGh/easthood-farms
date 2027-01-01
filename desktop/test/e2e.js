@@ -330,7 +330,7 @@ async function main() {
     await shot("04-ceo-stock");
     const card = (t) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: t }) });
     // The CEO still loads stock by hand, and it counts at once.
-    await click("Daily record: load stock");
+    await click("Load Stock");
     await fill("Eggs, Large collected or received", "100");
     await fill("Eggs, Large broken or lost", "2");
     await fill("Note, for example house or flock (optional)", "Bought in");
@@ -338,15 +338,31 @@ async function main() {
     await click("Save daily record");
     await notice("Daily record saved");
     await see("Eggs, Large: 98.00 crate at GHS 45.50.");
-    await menu("Birds: flocks and daily records");
+    await click("Daily Record");
+    await heading("Daily Record");
+    await see("Waiting for your approval (2)");
     await card(`House 1, ${yesterday}`).getByLabel("Reason, if you reject").fill("Wrong day");
     await card(`House 1, ${yesterday}`).getByRole("button", { name: /^Reject/ }).click();
     await see("Waiting for your approval (1)");
     await see("Approving adds the large, medium and small eggs to stock.");
+    const pending = card(`House 1, ${today}`);
+    const summaryValue = (scope, label) => scope.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
+    assert.equal(await summaryValue(pending, "Opening number of birds").innerText(), "500");
+    assert.equal(await summaryValue(pending, "Mortality").innerText(), "3 birds (0.6%)");
+    assert.equal(await summaryValue(pending, "Total eggs picked").innerText(), "13 crates 20 pieces (410 eggs)");
+    assert.equal(await summaryValue(pending, "Production percentage").innerText(), "82.5%");
+    assert.equal(await summaryValue(pending, "Large eggs picked").innerText(), "6 crates 20 pieces (200 eggs)");
+    assert.equal(await summaryValue(pending, "Cracked eggs").innerText(), "1 crates 0 pieces (30 eggs)");
+    assert.equal(await summaryValue(pending, "Projected closing number of birds").innerText(), "497");
+    await click("Correct submitted counts");
     await page.getByLabel("Deaths you counted").fill("5");
     await page.getByLabel("Large eggs you confirm").fill("201");
     await click("Approve record for House 1");
     await notice("Added to stock: 6.70 crate of Eggs, Large");
+    await see("Waiting for your approval (0)");
+    await see("Eggs, Large: 104.70 crate.");
+    assert.equal(await summaryValue(card(`House 1, ${today}`), "Closing number of birds").innerText(), "495");
+    await menu("Birds: flocks and daily records");
     await see("Total live birds: 595");
     // 201 large eggs are 6.70 crates on top of the 98 the CEO loaded.
     await menu("Stock: approve and load");

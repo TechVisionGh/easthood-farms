@@ -115,6 +115,61 @@ private fun FlockLine(vm: AppViewModel, f: Flock, isCeo: Boolean) {
     }
 }
 
+private fun eggQuantityLabel(value: String): String {
+    val n = value.toBigDecimalOrNull()?.toInt() ?: 0
+    return "${n / 30} crates ${n % 30} pieces ($n eggs)"
+}
+@Composable
+private fun FlockRecordSummary(r: FlockRequest) {
+    fun number(n: Long?) = n?.toString() ?: "Unavailable"
+    fun percentage(n: String?) = n?.let { "$it%" } ?: "Not applicable"
+    KeyValue("Opening number of birds", number(r.openingBirds))
+    if (r.availableBeforeRecord != null && r.availableBeforeRecord != r.openingBirds)
+        KeyValue("Birds available before this record", number(r.availableBeforeRecord))
+    KeyValue("Mortality", "${r.deaths} birds (${percentage(r.mortalityRate)})")
+    KeyValue("Birds sold", r.sold.toString())
+    KeyValue("Total eggs picked", eggQuantityLabel(r.eggs))
+    KeyValue("Production percentage", percentage(r.productionRate))
+    KeyValue("Large eggs picked", eggQuantityLabel(r.eggsLarge))
+    KeyValue("Medium eggs picked", eggQuantityLabel(r.eggsMedium))
+    KeyValue("Small eggs picked", eggQuantityLabel(r.eggsSmall))
+    KeyValue("Cracked eggs", eggQuantityLabel(r.eggsCracked))
+    val saleable = listOf(r.eggsLarge, r.eggsMedium, r.eggsSmall).sumOf { it.toBigDecimalOrNull()?.toInt() ?: 0 }
+    KeyValue("Saleable eggs (graded)", eggQuantityLabel(saleable.toString()))
+    KeyValue(if (r.status == "APPROVED") "Closing number of birds" else "Projected closing number of birds", number(r.closingBirds))
+    if ((r.eggs.toBigDecimalOrNull()?.toInt() ?: 0) > saleable + (r.eggsCracked.toBigDecimalOrNull()?.toInt() ?: 0))
+        Text("Older record: some eggs have no grade and cannot be added to graded stock automatically.")
+}
+
+@Composable
+fun FlockApprovalsScreen(vm: AppViewModel) {
+    LaunchedEffect(Unit) { vm.loadFlockApprovals() }
+    val waiting = vm.flockRequests.filter { it.status == "PENDING" }
+    val approved = vm.flockRequests.filter { it.status == "APPROVED" }
+    ScreenScaffold("Daily Record", vm) {
+        Text("Review the Production Manager’s daily production separately for each batch. Approving updates the bird balance and saleable stock.")
+        Section("Waiting for your approval (${waiting.size})") {
+            if (waiting.isEmpty()) Text("No daily records waiting for approval.")
+            waiting.forEach { r -> androidx.compose.runtime.key(r.id) { FlockRequestCard(vm, r, true) } }
+        }
+        Section("Current stock balance") {
+            vm.products.forEach { p -> Text("${p.name}: ${p.available} ${p.unit}.") }
+        }
+        Section("Recently approved") {
+            if (approved.isEmpty()) Text("No approved records yet.")
+            approved.forEach { r ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${r.flock}, ${r.recordDate}", fontWeight = FontWeight.Bold)
+                        FlockRecordSummary(r)
+                    }
+                }
+            }
+        }
+        BigButton("Refresh", secondary = true) { vm.loadFlockApprovals() }
+    }
+}
+
 @Composable
 private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) {
     var deaths by rememberSaveable(r.id) { mutableStateOf("") }
@@ -128,12 +183,18 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
     var cracked by rememberSaveable(r.id) { mutableStateOf("") }
     val graded = listOf(r.eggsLarge, r.eggsMedium, r.eggsSmall, r.eggsCracked).any { (it.toDoubleOrNull() ?: 0.0) > 0.0 }
     var reason by rememberSaveable(r.id) { mutableStateOf("") }
+    var correcting by rememberSaveable(r.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${r.flock}, ${r.recordDate}", fontWeight = FontWeight.Bold)
-            Text("${summary(r)}. By ${r.submittedBy}, ${prettyTime(r.submittedAt)}." + if (r.cause.isNotBlank()) " Cause given: ${r.cause}." else "")
             if (isCeo) {
-                Text("Leave a box empty to accept what the manager sent. Type a number only to correct it.")
+                FlockRecordSummary(r)
+                Text("Submitted by ${r.submittedBy}, ${prettyTime(r.submittedAt)}.")
+            } else Text("${summary(r)}. By ${r.submittedBy}, ${prettyTime(r.submittedAt)}." + if (r.cause.isNotBlank()) " Cause given: ${r.cause}." else "")
+            if (isCeo) {
+                BigButton(if (correcting) "Cancel corrections" else "Correct submitted counts", secondary = true) { correcting = !correcting }
+                if (correcting) {
+                Text("Leave a box empty to accept the submitted count. The summary above shows the original submission.")
                 Field("Deaths you counted", deaths, { deaths = it }, KeyboardType.Number)
                 Field("Culled you counted", culled, { culled = it }, KeyboardType.Number)
                 Field("Birds sold you confirm", sold, { sold = it }, KeyboardType.Number)
@@ -145,9 +206,11 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
                     Field("Small eggs you confirm", small, { small = it }, KeyboardType.Number)
                     Field("Cracked eggs you confirm", cracked, { cracked = it }, KeyboardType.Number)
                 } else Field("Eggs collected you confirm", eggs, { eggs = it }, KeyboardType.Number)
+                }
                 Text("Approving adds the large, medium and small eggs to stock. Cracked eggs are not added.")
                 BigButton("Approve record for ${r.flock}", enabled = !vm.busy) {
                     val b = JSONObject()
+                    if (correcting) {
                     if (deaths.isNotBlank()) b.put("deaths", deaths.trim())
                     if (culled.isNotBlank()) b.put("culled", culled.trim())
                     if (sold.isNotBlank()) b.put("sold", sold.trim())
@@ -155,6 +218,7 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
                     if (eggs.isNotBlank() && !graded) b.put("eggs", eggs.trim())
                     if (graded) listOf("eggs_large" to large, "eggs_medium" to medium, "eggs_small" to small, "eggs_cracked" to cracked)
                         .forEach { (key, value) -> if (value.isNotBlank()) b.put(key, value.trim()) }
+                    }
                     vm.approveFlock(r.id, b)
                 }
                 Field("Reason, if you reject", reason, { reason = it })
