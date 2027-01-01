@@ -375,6 +375,52 @@ test("a rejected egg record adds nothing; the CEO's own record adds at once; a s
   assert.ok(audits.length >= 1, "each stock entry from eggs is recorded in the audit log");
 });
 
+test("approved eggs wait for products, recover exactly once, and exclude cracked eggs", async () => {
+  const ceo = await makePerson("CEO"), manager = await makePerson("MANAGER");
+  const { cashier } = await readyCashier(manager);
+  const flock = (await api("POST","flocks",{token:ceo.token,json:{name:"Late product layers",birds:"300",placed_date:"2026-01-01"}})).body.id;
+  const date=recentDate(1);
+  const submitted=await api("POST","flocks/record",{token:manager.token,json:{date,lines:[{flock_id:flock,eggs_large:"75",eggs_medium:"60",eggs_cracked:"7"}]}});
+  assert.equal(submitted.status,201,submitted.text);
+  const entry=(await api("GET","flocks/requests",{token:ceo.token})).body.requests.find(r=>r.flock_id===flock);
+  const approved=await api("POST",`flocks/requests/${entry.id}/approve`,{token:ceo.token,json:{}});
+  assert.equal(approved.status,200,approved.text);
+  assert.match(approved.body.message,/automatically/);
+  const create=async(name,unit)=>{const r=await api("POST","products",{token:ceo.token,json:{name,unit,price:"60"}});assert.equal(r.status,201,r.text);return r.body.id;};
+  const large=await create("Large eggs","crate"), medium=await create("Medium eggs","piece"), cracked=await create("Cracked eggs","piece");
+  const avail=async(token,id)=>(await api("GET","products",{token})).body.products.find(p=>p.id===id)?.available;
+  assert.equal(await avail(cashier.token,large),"2.50");
+  assert.equal(await avail(manager.token,medium),"60.00");
+  assert.equal(await avail(ceo.token,cracked),"0.00");
+  assert.equal((await api("POST",`products/${large}`,{token:ceo.token,json:{price:"65"}})).status,200);
+  const {reconcileApprovedEggStock}=await import("../lib/stock.js");
+  await Promise.all([reconcileApprovedEggStock(db()),reconcileApprovedEggStock(db())]);
+  assert.equal(await avail(cashier.token,large),"2.50");
+  const receipts=await db()`select effective_date from farm.stock_movements where product_id=${large}`;
+  assert.equal(receipts.length,1);
+  assert.equal(new Date(receipts[0].effective_date).toISOString().slice(0,10),date);
+});
+
+test("legacy recovery leaves manually received stock alone", async () => {
+  const ceo=await makePerson("CEO"), manager=await makePerson("MANAGER");
+  const flock=(await api("POST","flocks",{token:ceo.token,json:{name:"Legacy layers",birds:"300",placed_date:"2026-01-01"}})).body.id;
+  const date=recentDate(1);
+  await api("POST","flocks/record",{token:manager.token,json:{date,lines:[{flock_id:flock,eggs_large:"90",eggs_small:"30"}]}});
+  const entry=(await api("GET","flocks/requests",{token:ceo.token})).body.requests.find(r=>r.flock_id===flock);
+  assert.equal((await api("POST",`flocks/requests/${entry.id}/approve`,{token:ceo.token,json:{}})).status,200);
+  // Direct SQL simulates products created before this fix was deployed.
+  const [large]=await db()`insert into farm.products(name,unit,price) values ('Large eggs','crate',60) returning id`;
+  const [small]=await db()`insert into farm.products(name,unit,price) values ('Small eggs','crate',50) returning id`;
+  assert.equal((await api("POST","stock/requests",{token:ceo.token,json:{product_id:small.id,kind:"RECEIVE",quantity:"1",date}})).status,201);
+  const {reconcileApprovedEggStock}=await import("../lib/stock.js");
+  const recovered=await reconcileApprovedEggStock(db());
+  assert.equal(recovered.added.find(x=>x.size==="large")?.quantity,"3.00");
+  assert.ok(recovered.blocked.some(x=>x.size==="small"));
+  const products=(await api("GET","products",{token:ceo.token})).body.products;
+  assert.equal(products.find(p=>p.id===small.id).available,"1.00");
+  assert.equal(products.find(p=>p.id===large.id).available,"3.00");
+});
+
 test("selling takes stock off, you cannot oversell, and cancelling returns it once", async () => {
   const { cashier } = await readyCashier();
   const product_id = await stockedProduct("10.00", "Eggs small", "3");

@@ -77,6 +77,7 @@ export async function createProduct(q, ceo, b, ctx) {
     const [row] = await q`insert into farm.products (name, unit, price, low_level, created_by)
       values (${name}, ${cleanUnit(b.unit)}, ${fmt(cleanPrice(b.price))}, ${fmt(cleanLow(b.low_level))}, ${ceo.id}) returning id`;
     await audit(q, ceo.id, "product.created", { targetType: "Product", targetId: row.id, detail: { name, price: b.price }, ctx });
+    await tryReconcileEggStock(q);
     return row.id;
   } catch (e) {
     if (isUniqueViolation(e)) throw new RuleError("A product with that name already exists.");
@@ -101,6 +102,7 @@ export async function updateProduct(q, ceo, id, b, ctx) {
   await audit(q, ceo.id, "product.updated", {
     targetType: "Product", targetId: id, detail: { old_price: String(old.price), new_price: String(price), active }, ctx,
   });
+  await tryReconcileEggStock(q);
 }
 
 // ---------------------------------------------------------------- requests
@@ -203,7 +205,7 @@ const SIZE_OF = { gl: "large", gm: "medium", gs: "small" };
 export function eggProductFor(products, size) {
   const fits = products.filter((p) => {
     const n = String(p.name).toLowerCase();
-    if (!/\begg/.test(n) || !new RegExp(`\\b${size}\\b`).test(n)) return false;
+    if (/\b(cracked|broken|damaged)\b/.test(n) || !/\begg/.test(n) || !new RegExp(`\\b${size}\\b`).test(n)) return false;
     if (size === "large" && /\bextra[\s-]*large\b|\bx-?large\b|\bxl\b/.test(n)) return false;
     return EGGS_PER[String(p.unit).toLowerCase()] !== undefined;
   });
@@ -220,20 +222,103 @@ export async function eggsIntoStock(t, r, grades, actorId, ctx) {
     const size = SIZE_OF[key];
     const p = eggProductFor(products, size);
     if (!p) { missing.push(size); continue; }
-    const qty = Math.round(eggs / EGGS_PER[String(p.unit).toLowerCase()]);
-    if (qty <= 0) continue;
-    await t`select id from farm.products where id = ${p.id} for update`;
+    const [locked] = await t`select id, name, unit, is_active from farm.products where id = ${p.id} for update`;
+    if (!locked?.is_active || !eggProductFor([locked], size)) { missing.push(size); continue; }
+    const posted = await postEggReceipt(t, r, size, locked, eggs, actorId, ctx);
+    if (posted) added.push(posted);
+  }
+  for (const size of missing) await audit(t, actorId, "stock.egg_pending", {
+    targetType: "FlockRequest", targetId: r.id, detail: { size }, ctx,
+  });
+  return { added, missing };
+}
+
+async function postEggReceipt(t, r, size, p, eggs, actorId, ctx, reconciled = false) {
+  const qty = Math.round(eggs / EGGS_PER[String(p.unit).toLowerCase()]);
+  if (qty <= 0) return null;
     const note = `${size[0].toUpperCase()}${size.slice(1)} eggs from the daily record of ${r.flock_name || "a flock"} (${Math.round(eggs / 100)} eggs)`;
     const [req] = await t`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date, status, decided_by, decided_at, approved_quantity)
       values (${p.id}, 'RECEIVE', ${fmt(qty)}, ${note}, ${r.submitted_by}, ${isoDay(r.record_date)}, 'APPROVED', ${actorId}, now(), ${fmt(qty)}) returning id`;
     const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
       values (${p.id}, ${fmt(qty)}, 'RECEIVED', ${req.id}, ${actorId}, ${note}, ${isoDay(r.record_date)}) returning id`;
     await audit(t, actorId, "stock.from_eggs", {
-      targetType: "StockRequest", targetId: req.id, detail: { flock_request: r.id, size, eggs: fmt(eggs), quantity: fmt(qty), unit: p.unit, movement: String(m.id) }, ctx,
+      targetType: "StockRequest", targetId: req.id, detail: { flock_request: r.id, size, eggs: fmt(eggs), quantity: fmt(qty), unit: p.unit, movement: String(m.id), reconciled }, ctx,
     });
-    added.push({ product: p.name, quantity: fmt(qty), unit: p.unit });
+  return { product: p.name, quantity: fmt(qty), unit: p.unit };
+}
+
+/** Replay only unposted approved grades, never existing receipts. The flock request
+ * lock serializes retries and corrections. Legacy receipts without audit evidence
+ * are deliberately held for review if stock was loaded manually or the product
+ * predates approval. Every recovered movement retains the record's original date. */
+export async function reconcileApprovedEggStock(q) {
+  const result = { added: [], blocked: [], missing: [] };
+  const candidates = await q`select r.id from farm.flock_requests r join farm.flocks f on f.id=r.flock_id
+    where r.status='APPROVED' and f.removed_at is null and r.decided_by is not null
+      and ((r.eggs_large>0 and not exists (select 1 from farm.audit_events a
+        where a.action in ('stock.from_eggs','stock.egg_correction') and a.target_type='StockRequest' and a.created_at>=r.submitted_at
+          and json_unquote(json_extract(a.detail,'$.flock_request'))=cast(r.id as char) and json_unquote(json_extract(a.detail,'$.size'))='large'))
+        or (r.eggs_medium>0 and not exists (select 1 from farm.audit_events a
+        where a.action in ('stock.from_eggs','stock.egg_correction') and a.target_type='StockRequest' and a.created_at>=r.submitted_at
+          and json_unquote(json_extract(a.detail,'$.flock_request'))=cast(r.id as char) and json_unquote(json_extract(a.detail,'$.size'))='medium'))
+        or (r.eggs_small>0 and not exists (select 1 from farm.audit_events a
+        where a.action in ('stock.from_eggs','stock.egg_correction') and a.target_type='StockRequest' and a.created_at>=r.submitted_at
+          and json_unquote(json_extract(a.detail,'$.flock_request'))=cast(r.id as char) and json_unquote(json_extract(a.detail,'$.size'))='small')))
+    order by r.record_date, r.id`;
+  for (const { id } of candidates) {
+    const changes = await q.begin(async t => {
+      const out = { added: [], blocked: [], missing: [] };
+      const [r] = await t`select r.*, f.name as flock_name from farm.flock_requests r
+        join farm.flocks f on f.id=r.flock_id where r.id=${id} and r.status='APPROVED'
+          and f.removed_at is null for update`;
+      if (!r || !r.decided_by) return out;
+      const [approval] = await t`select id, created_at from farm.audit_events where action='flock.approved'
+        and target_type='FlockRequest' and target_id=${String(id)} and created_at>=${r.submitted_at}
+        order by id limit 1`;
+      if (!approval) return out;
+      const links = await t`select action, json_unquote(json_extract(detail,'$.size')) as size
+        from farm.audit_events where created_at>=${r.submitted_at} and
+        ((action in ('stock.from_eggs','stock.egg_correction') and target_type='StockRequest'
+          and json_unquote(json_extract(detail,'$.flock_request'))=${String(id)})
+         or (action='stock.egg_pending' and target_type='FlockRequest' and target_id=${String(id)}))`;
+      const grades = [["large",r.eggs_large],["medium",r.eggs_medium],["small",r.eggs_small]]
+        .filter(([size,eggs]) => (parseCents(eggs) ?? 0)>0 && !links.some(l=>l.size===size && l.action!=="stock.egg_pending"));
+      if (!grades.length) return out;
+      const products = await t`select id,name,unit,is_active,created_at from farm.products order by id`;
+      for (const [size, value] of grades) {
+        const p = eggProductFor(products.filter(p=>p.is_active),size);
+        if (!p) { out.missing.push({ id,size }); continue; }
+        const matches = products.filter(p=>eggProductFor([p],size));
+        let uncertain = false;
+        // Lock every matching product in ID order before checking manual receipts.
+        for (const match of matches) {
+          const [locked] = await t`select id,name,unit,is_active,created_at from farm.products where id=${match.id} for update`;
+          if (!locked || locked.unit!==match.unit || locked.name!==match.name || locked.is_active!==match.is_active) { uncertain=true; break; }
+          const [manual] = await t`select m.id from farm.stock_movements m where m.product_id=${match.id}
+            and m.reason='RECEIVED' and not exists (select 1 from farm.audit_events a
+              where a.target_type='StockRequest' and a.target_id=cast(m.request_id as char)
+                and a.action in ('stock.from_eggs','stock.egg_correction')) limit 1`;
+          if (manual) uncertain=true;
+        }
+        const explicitlyPending = links.some(l=>l.size===size && l.action==="stock.egg_pending");
+        if (uncertain || (!explicitlyPending && new Date(p.created_at)<new Date(approval.created_at))) {
+          out.blocked.push({ id,size, reason:"Existing or manually loaded stock needs review" }); continue;
+        }
+        const posted = await postEggReceipt(t,r,size,p,parseCents(value),r.decided_by,null,true);
+        if (posted) out.added.push({ id,size,...posted });
+      }
+      return out;
+    });
+    for (const key of Object.keys(result)) result[key].push(...changes[key]);
   }
-  return { added, missing };
+  return result;
+}
+
+// Product creation already succeeded if the reconciliation fails transiently.
+// A periodic retry on the server will finish the work without a duplicate product.
+export async function tryReconcileEggStock(q) {
+  try { return await reconcileApprovedEggStock(q); }
+  catch (error) { console.error("Egg stock reconciliation deferred:", error.message); return null; }
 }
 
 
