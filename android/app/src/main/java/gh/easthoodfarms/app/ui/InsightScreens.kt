@@ -72,7 +72,15 @@ fun FlockInsightsScreen(vm: AppViewModel, id: Long) {
         }
         Section("Daily trend (14 completed days)") {
             if (f.days.isEmpty()) Text("No completed days yet.")
-            f.days.forEach { d -> Text(d.date + ": " + shown(d.eggs," eggs") + "; feed " + shown(d.feed," kg") + "; " + d.closing + " closing birds; " + d.deaths + " deaths") }
+            f.days.forEach { d ->
+                val eggs = d.eggs?.toBigDecimalOrNull()
+                val production = when {
+                    eggs == null -> "Not recorded"
+                    d.closing <= 0 -> "Not applicable"
+                    else -> eggs.multiply(java.math.BigDecimal(100)).divide(java.math.BigDecimal(d.closing), 1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "%"
+                }
+                Text(d.date + ": " + shown(d.eggs," eggs") + "; production percentage: " + production + "; " + d.closing + " closing birds; " + d.deaths + " deaths")
+            }
         }
         if (f.active) Section("Record biosecurity or traceability") {
             Picker("Activity",operationNames.values.toList(),kind) { kind=it }
