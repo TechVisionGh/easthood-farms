@@ -195,6 +195,7 @@ fun ProductsScreen(vm: AppViewModel) {
 
     ScreenScaffold("Products and prices", vm) {
         Text("Only you set prices. Cashiers pick a product and a quantity, and cannot type or change a price.")
+        if (vm.me?.isCeoLike == true) BigButton("Flock profit valuation prices", secondary = true) { vm.go(Screen.FlockPricesScreen) }
         Section("Add a product") {
             Picker("Item", listOf("Eggs", "Birds", "Other"), kind) { kind = it; detail = "" }
             when (kind) {

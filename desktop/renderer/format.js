@@ -36,6 +36,11 @@ export function crateEggs(crates, pieces) {
   const eggs = Number(c || 0) * 30 + Number(p || 0);
   return eggs <= 999999 ? eggs : null;
 }
+/** Daily production uses approved total eggs, including cracked eggs, and closing available birds. */
+export function dailyProductionPercent(eggs, closing) {
+  if (eggs == null || !Number.isFinite(Number(eggs)) || !Number.isFinite(Number(closing)) || Number(closing) <= 0) return null;
+  return Math.round(Number(eggs) / Number(closing) * 1000) / 10;
+}
 /** Individual eggs are counts, never money/quantity hundredths. */
 export function eggCrates(gradeCounts) {
   const eggs = gradeCounts.reduce((n, value) => n + whole(value), 0);

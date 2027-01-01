@@ -43,11 +43,10 @@ fun FlocksScreen(vm: AppViewModel) {
 
     ScreenScaffold("Birds", vm) {
         Text(
-            if (isCeo) "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
+            if (isCeo) "Manage flock placement, bird population and flock history. Approve daily production under Stock: approve and load → Daily Record."
             else "Record the eggs collected and the deaths, culled and sold birds each day. Once the CEO approves it, the bird count changes and the eggs go into stock.",
         )
-        BigButton(if (isCeo) "Daily record: eggs, deaths and birds" else "Daily Bird Record") { vm.go(Screen.RecordFlocks) }
-        if (isCeo) BigButton("Set egg & bird prices (for profit)", secondary = true) { vm.go(Screen.FlockPricesScreen) }
+        if (!isCeo) BigButton("Daily Bird Record") { vm.go(Screen.RecordFlocks) }
 
         Section("Birds on the farm now") {
             if (vm.flocks.isEmpty() && !vm.busy) Text(if (isCeo) "No flocks yet. Add one below." else "No flocks yet. The CEO adds them.")
@@ -68,7 +67,7 @@ fun FlocksScreen(vm: AppViewModel) {
             }
         }
 
-        Section(if (isCeo) "Waiting for your approval (${waiting.size})" else "Sent and waiting (${waiting.size})") {
+        if (!isCeo) Section("Sent and waiting (${waiting.size})") {
             if (waiting.isEmpty()) Text("Nothing waiting.")
             waiting.forEach { r -> FlockRequestCard(vm, r, isCeo) }
         }
@@ -573,7 +572,7 @@ fun FlockProfitScreen(vm: AppViewModel, id: Long) {
         Text("Profit so far: GHS ${f.profit}", fontWeight = FontWeight.Bold)
         if (f.ungradedRecords > 0) Text("Some older records have no complete grade breakdown. Check the original counts before relying on this estimate.")
         if (f.eggPrice == "0.00" && f.birdPrice == "0.00") {
-            Text("Set the egg and bird prices on the Birds page so the money-in figures are filled in.")
+            Text("Set flock profit valuation prices under Products and prices so the money-in figures are filled in.")
         }
     }
 }
@@ -592,7 +591,7 @@ fun FlockPricesScreen(vm: AppViewModel) {
             Text("Bird price: GHS ${p.birdPrice}")
         }
         Section("Change the prices") {
-            Text("These value the eggs produced and the birds sold when working out each flock's profit. Leave a box empty to keep what is saved.")
+            Text("These are valuation prices for estimated flock profit, not selling prices. Leave a box empty to keep what is saved.")
             Field("Egg crate price (GHS)", egg, { egg = it }, KeyboardType.Decimal)
             Field("Bird price (GHS)", bird, { bird = it }, KeyboardType.Decimal)
             BigButton("Save", enabled = !vm.busy && (egg.isNotBlank() || bird.isNotBlank())) {

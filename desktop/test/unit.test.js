@@ -27,6 +27,10 @@ test("money is worked out exactly, like the server", async () => {
   assert.equal(f.today(new Date("2026-01-06T00:01:00+02:00")), "2026-01-05");
   assert.deepEqual(f.eggCrates(["200", "120", "60", "30"]), { eggs: 410, crates: 13, loose: 20 });
   assert.deepEqual(f.eggCrates(["0", "", "", ""]), { eggs: 0, crates: 0, loose: 0 });
+  assert.equal(f.dailyProductionPercent(410,497), 82.5);
+  assert.equal(f.dailyProductionPercent(0,500), 0);
+  assert.equal(f.dailyProductionPercent(null,500), null);
+  assert.equal(f.dailyProductionPercent(10,0), null);
   for (const [crates, pieces, eggs] of [["", "", 0], ["0", "0", 0], ["3", "", 90], ["2", "15", 75], ["6", "20", 200], ["", "7", 7], ["1", "35", 65], ["33333", "9", 999999]]) assert.equal(f.crateEggs(crates, pieces), eggs);
   for (const [crates, pieces] of [["-1", ""], ["0.5", ""], ["2+15", ""], ["1", "-1"], ["1", "0.1"], ["abc",""], ["33334", ""], ["33333","10"]]) assert.equal(f.crateEggs(crates, pieces), null);
 });

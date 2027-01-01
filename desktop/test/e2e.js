@@ -191,6 +191,8 @@ async function main() {
     await notice("Health record saved");
     await click("Back to birds");
     await click("Performance & biosecurity");
+    await see("production percentage: Not recorded");
+    assert.equal(await page.getByRole("listitem").filter({ hasText: /feed not recorded/i }).count(), 0);
     await page.getByRole("heading",{name:"Last seven completed days",exact:true}).waitFor();
     await fill("Laying target (%)","85");
     await fill("Feed target (kg per 30 eggs)","4");
@@ -218,7 +220,10 @@ async function main() {
     await click("Profit");
     await see("Profit so far");
     await click("Back to birds");
-    await click("Set egg & bird prices (for profit)");
+    assert.equal(await page.getByRole("button", { name: "Daily record: eggs, deaths and birds", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Set egg & bird prices (for profit)", exact: true }).count(), 0);
+    await menu("Products and prices");
+    await click("Flock profit valuation prices");
     await fill("Egg crate price (GHS)", "45");
     await fill("Bird price (GHS)", "90");
     await click("Save");
@@ -364,6 +369,7 @@ async function main() {
     assert.equal(await summaryValue(card(`House 1, ${today}`), "Closing number of birds").innerText(), "495");
     await menu("Birds: flocks and daily records");
     await see("Total live birds: 595");
+    assert.equal(await page.getByRole("button", { name: "Approve record for House 1", exact: true }).count(), 0);
     // 201 large eggs are 6.70 crates on top of the 98 the CEO loaded.
     await menu("Stock: approve and load");
     await see("Eggs, Large: 104.70 crate at GHS 45.50.");

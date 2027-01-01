@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import * as V from "./vm.js";
 import {
-  amount, beforeDot, cents, crateEggs, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
+  amount, beforeDot, cents, crateEggs, dailyProductionPercent, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
   requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
 } from "./format.js";
 import {
@@ -389,7 +389,7 @@ function StaffList() {
         ${overview.operations.slice(0,20).map(a=>html`<${Btn} secondary onClick=${()=>V.go("FlockInsights",{id:a.flock_id})}>${a.flock}: ${a.open_count} open biosecurity follow-ups<//>`)}
         ${overview.vaccines.length>20||overview.operations.length>20 ? html`<p>Open Birds to review the remaining flocks.</p>`:null}`}
     <//>`}
-    <div class="dashboard-quick"><${Btn} onClick=${() => V.go("RecordFlocks")}>Record today's flock data<//>
+    <div class="dashboard-quick"><${Btn} onClick=${() => V.go("FlockApprovals")}>Approve daily production<//>
       <${Btn} secondary onClick=${() => V.jump("Stock")}>Review stock alerts<//>
       <${Btn} secondary onClick=${() => V.jump("Reports")}>Open farm reports<//></div>
     ${!vm.isCeo && html`<${Grid}><${MyShift} /><//>`}
@@ -707,6 +707,7 @@ function Products() {
   };
   return html`<${Page} title="Products and prices">
     <p>Only you set prices. Cashiers pick a product and a quantity, and cannot type or change a price.</p>
+    ${vm.isCeo && html`<${Btn} secondary onClick=${() => V.go("FlockPrices")}>Flock profit valuation prices<//>`}
     <${Grid}><${Section} title="Add a product">
       <${Picker} label="Item" options=${["Eggs", "Birds", "Other"]} value=${v.kind} onChange=${(kind) => set({ kind, detail: "" })} />
       ${v.kind === "Eggs" && html`
@@ -883,9 +884,9 @@ function Flocks() {
   const history = vm.flockRequests.filter((r) => r.status !== "PENDING");
   const live = vm.flocks.filter((f) => f.active);
   return html`<${Page} title="Birds">
-    <p>${vm.isCeo ? "You place each flock and approve every daily count. Managers cannot change the number of birds without your approval."
+    <p>${vm.isCeo ? "Manage flock placement, bird population and flock history. Approve daily production under Stock: approve and load → Daily Record."
       : "Record the eggs collected and the deaths, culled and sold birds each day. Once the CEO approves it, the bird count changes and the eggs go into stock."}</p>
-    <${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>${vm.isCeo ? "Daily record: eggs, deaths and birds" : "Daily Bird Record"}<//><//>
+    ${!vm.isCeo && html`<${Actions}><${Btn} onClick=${() => V.go("RecordFlocks")}>Daily Bird Record<//><//>`}
     <${MetricTiles} items=${[
       {label:"Bird population",value:vm.flocks.length || free() ? live.reduce((n,f) => n + Number(f.birds), 0) : "Loading", detail:"Total live birds: " + live.reduce((n,f) => n + Number(f.birds), 0)},
       {label:"Active flocks",value:live.length},
@@ -903,15 +904,14 @@ function Flocks() {
       <${Btn} secondary onClick=${() => V.go("FlockInsights", { id: f.id })}>Performance & biosecurity<//>
       ${vm.isCeo && html`<${Btn} secondary enabled=${free()} onClick=${() => V.setFlockActive(f.id, !f.active)}>${f.active ? "Close" : "Reopen"} flock ${f.name}<//><${Btn} secondary enabled=${free()} onClick=${() => { setRemoving(f); setRemoveReason(""); }}>Delete flock ${f.name}<//>`}<//>`)}<//>
     ${removing && html`<${Dialog} title=${`Delete flock ${removing.name}`} onClose=${() => setRemoving(null)}>${(close) => html`<p>This removes the flock and its production records from daily operations and reports. The audit history is kept. Only use this for test or incorrect flocks.</p><${Field} label="Reason for deleting" value=${removeReason} onInput=${setRemoveReason}/><${Actions}><${Btn} danger enabled=${free() && !!removeReason.trim()} onClick=${async () => { if (await V.removeFlock(removing.id, removeReason)) close(); }}>Confirm delete flock<//><${Btn} secondary onClick=${close}>Cancel<//><//>`}<//>`}
-    ${vm.isCeo && html`<${Actions}><${Btn} secondary onClick=${() => V.go("FlockPrices")}>Set egg & bird prices (for profit)<//><//>`}
     ${vm.isCeo && html`<${Grid}><${Section} title="Add a flock">
       <${Field} label="Name, for example House 1" ...${bind("name")} /><${Field} label="Breed (optional)" ...${bind("breed")} />
       <${Field} label="Number of birds placed" mode="numeric" ...${bind("birds")} /><${Field} label="Date placed (year-month-day)" ...${bind("placed")} />
       <${Btn} enabled=${free() && v.name.trim() && v.birds.trim()}
         onClick=${async () => { if (await V.createFlock(v.name, v.breed, v.birds, v.placed)) set({ name: "", breed: "", birds: "" }); }}>Add flock<//><//><//>`}
-    <h2>${vm.isCeo ? "Waiting for your approval" : "Sent and waiting"} (${waiting.length})</h2>
+    ${!vm.isCeo && html`<h2>Sent and waiting (${waiting.length})</h2>
     ${waiting.length === 0 && html`<p>Nothing waiting.</p>`}
-    <${Grid}>${waiting.map((r) => html`<${FlockRequest} key=${r.id} r=${r} />`)}<//>
+    <${Grid}>${waiting.map((r) => html`<${FlockRequest} key=${r.id} r=${r} />`)}<//>`}
     <h2>Recently decided</h2>
     ${history.length === 0 && html`<p>Nothing yet.</p>`}
     <ul class="plain">${history.map((r) => html`<li key=${r.id}>${r.flock}, ${r.record_date}: ${flockSummary(r)}. ${requestLabel(r.status)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
@@ -1124,7 +1124,7 @@ function FlockInsights({ id }) {
       <//>
     <//>
     <${Section} title="Daily trend (14 completed days)">
-      <ul class="plain">${f.days.map(d=>html`<li key=${d.date}>${d.date}: ${shown(d.eggs," eggs")}; feed ${shown(d.feed_kg," kg")}; ${d.closing} closing birds; ${d.deaths} deaths</li>`)}</ul>
+      <ul class="plain">${f.days.map(d=>html`<li key=${d.date}>${d.date}: ${shown(d.eggs," eggs")}; production percentage: ${d.eggs == null ? "Not recorded" : d.closing > 0 ? dailyProductionPercent(d.eggs,d.closing) + "%" : "Not applicable"}; ${d.closing} closing birds; ${d.deaths} deaths</li>`)}</ul>
     <//>
     ${f.flock.active && html`<${Section} title="Record biosecurity or traceability">
       <${Picker} label="Activity" options=${OP_TYPES.map(x=>x[1])} value=${opName(v.kind)} onChange=${label=>set({kind:OP_TYPES.find(x=>x[1]===label)?.[0]??"CLEANING"})}/>
@@ -1245,7 +1245,7 @@ function FlockProfit({ id }) {
     <//>
     ${f.ungraded_records > 0 && html`<p>Some older records have no complete grade breakdown. Check the original counts before relying on this estimate.</p>`}
     <p class="total">Profit so far: GHS ${f.profit}</p>
-    ${amount(f.egg_price) === 0 && amount(f.bird_price) === 0 && html`<p>Set the egg and bird prices on the Birds page so the money-in figures are filled in.</p>`}
+    ${amount(f.egg_price) === 0 && amount(f.bird_price) === 0 && html`<p>Set flock profit valuation prices under Products and prices so the money-in figures are filled in.</p>`}
     <${Actions}><${Btn} secondary onClick=${() => V.go("Flocks")}>Back to birds<//><//><//>`;
 }
 
@@ -1259,7 +1259,7 @@ function FlockPrices() {
       <p>Egg crate price (30 eggs): GHS ${p.egg_crate_price}</p>
       <p>Bird price: GHS ${p.bird_price}</p><//>
     <${Section} title="Change the prices">
-      <p>These value the eggs produced and the birds sold when working out each flock's profit. Leave a box empty to keep what is saved.</p>
+      <p>These are valuation prices for estimated flock profit, not selling prices. Leave a box empty to keep what is saved.</p>
       <${Field} label="Egg crate price (GHS)" mode="decimal" ...${bind("egg")} />
       <${Field} label="Bird price (GHS)" mode="decimal" ...${bind("bird")} />
       <${Btn} enabled=${free() && (v.egg.trim() || v.bird.trim())} onClick=${async () => { if (await V.saveFlockPrices(v.egg, v.bird)) clear(); }}>Save<//><//>
