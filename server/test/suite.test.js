@@ -401,6 +401,24 @@ test("approved eggs wait for products, recover exactly once, and exclude cracked
   assert.equal(new Date(receipts[0].effective_date).toISOString().slice(0,10),date);
 });
 
+test("whole egg balances sum individual stock movements without decimal crate drift", async () => {
+  const ceo=await makePerson("CEO"), manager=await makePerson("MANAGER");
+  const large=(await api("POST","products",{token:ceo.token,json:{name:"Large eggs",unit:"crate",price:"60"}})).body.id;
+  const flock=(await api("POST","flocks",{token:ceo.token,json:{name:"Tiny egg receipts",birds:"300",placed_date:"2026-01-01"}})).body.id;
+  for(let days=6; days>=1; days--){
+    const date=recentDate(days);
+    assert.equal((await api("POST","flocks/record",{token:manager.token,json:{date,lines:[{flock_id:flock,eggs_large:"1"}]}})).status,201);
+    const record=(await api("GET","flocks/requests",{token:ceo.token})).body.requests.find(r=>r.flock_id===flock && r.record_date===date);
+    assert.equal((await api("POST",`flocks/requests/${record.id}/approve`,{token:ceo.token,json:{}})).status,200);
+  }
+  const product=(await api("GET","products",{token:ceo.token})).body.products.find(p=>p.id===large);
+  assert.equal(product.available,"0.18");
+  assert.equal(product.available_eggs,6);
+  const daily=(await api("GET",`stock/daily?date=${recentDate(1)}`,{token:ceo.token})).body;
+  const line=daily.products.find(p=>p.id===large);
+  assert.equal(line.opening_eggs,5); assert.equal(line.closing_eggs,6);
+});
+
 test("legacy recovery leaves manually received stock alone", async () => {
   const ceo=await makePerson("CEO"), manager=await makePerson("MANAGER");
   const flock=(await api("POST","flocks",{token:ceo.token,json:{name:"Legacy layers",birds:"300",placed_date:"2026-01-01"}})).body.id;

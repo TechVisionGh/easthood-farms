@@ -60,7 +60,7 @@ fun StockScreen(vm: AppViewModel) {
                     p.low -> " Low stock."
                     else -> ""
                 }
-                Text("${p.name}: ${p.available} ${p.unit} at GHS ${p.price}.$flag", fontWeight = if (p.low && p.active) FontWeight.Bold else FontWeight.Normal)
+                Text("${p.name}: ${stockQuantity(p.name, p.unit, p.available, p.availableEggs)} at GHS ${p.price}.$flag", fontWeight = if (p.low && p.active) FontWeight.Bold else FontWeight.Normal)
             }
         }
 
@@ -72,9 +72,9 @@ fun StockScreen(vm: AppViewModel) {
         Section("Recently decided") {
             if (history.isEmpty()) Text("Nothing yet.")
             history.forEach { r ->
-                val got = r.approvedQuantity?.let { ", approved $it" } ?: ""
+                val got = r.approvedQuantity?.let { ", approved ${stockQuantity(r.product, r.unit, it)}" } ?: ""
                 val why = if (r.decisionNote.isNotBlank()) " Reason: ${r.decisionNote}." else ""
-                Text("${r.kindLabel}: ${r.quantity} ${r.unit} of ${r.product}$got. ${r.statusLabel}. ${prettyTime(r.submittedAt)}.$why")
+                Text("${r.kindLabel}: ${stockQuantity(r.product, r.unit, r.quantity)} of ${r.product}$got. ${r.statusLabel}. ${prettyTime(r.submittedAt)}.$why")
             }
         }
         BigButton("Refresh", secondary = true) { vm.loadStock() }
@@ -87,7 +87,7 @@ private fun RequestCard(vm: AppViewModel, r: StockRequest, isCeo: Boolean) {
     var reason by rememberSaveable(r.id) { mutableStateOf("") }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${r.kindLabel}: ${r.quantity} ${r.unit} of ${r.product}", fontWeight = FontWeight.Bold)
+            Text("${r.kindLabel}: ${stockQuantity(r.product, r.unit, r.quantity)} of ${r.product}", fontWeight = FontWeight.Bold)
             Text("By ${r.submittedBy}, ${prettyTime(r.submittedAt)}." + if (r.note.isNotBlank()) " Note: ${r.note}" else "")
             if (isCeo) {
                 Field("Quantity you counted (leave empty to accept ${r.quantity})", counted, { counted = it }, KeyboardType.Decimal)
@@ -142,16 +142,16 @@ fun RecordStockScreen(vm: AppViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("Opening balance: ${p.opening} ${p.unit}")
+                    Text("Opening balance: ${stockQuantity(p.name, p.unit, p.opening, p.openingEggs)}")
                     if (n(p.received).signum() > 0 || n(p.writtenOff).signum() > 0 || n(p.sold).signum() > 0) {
-                        Text("Already on this day: received ${p.received}, broken or lost ${p.writtenOff}, sold ${p.sold}.")
+                        Text("Already on this day: received ${stockQuantity(p.name, p.unit, p.received, p.receivedEggs)}, broken or lost ${stockQuantity(p.name, p.unit, p.writtenOff, p.writtenOffEggs)}, sold ${stockQuantity(p.name, p.unit, p.sold, p.soldEggs)}.")
                     }
                     if (n(p.waitingReceived).signum() > 0 || n(p.waitingWrittenOff).signum() > 0) {
                         Text("Waiting for CEO approval: ${p.waitingReceived} received, ${p.waitingWrittenOff} broken or lost.")
                     }
                     Field("${p.name} collected or received", got[p.id].orEmpty(), { got = got + (p.id to it) }, KeyboardType.Decimal)
                     Field("${p.name} broken or lost", lost[p.id].orEmpty(), { lost = lost + (p.id to it) }, KeyboardType.Decimal)
-                    Text("Closing balance once approved: ${two(n(p.closing) + n(got[p.id]) - n(lost[p.id]))} ${p.unit}")
+                    Text("Closing balance once approved: ${stockQuantity(p.name, p.unit, two(n(p.closing) + n(got[p.id]) - n(lost[p.id])), p.closingEggs?.let { it + (cratePieces(got[p.id].orEmpty()) ?: 0) - (cratePieces(lost[p.id].orEmpty()) ?: 0) })}")
                 }
             }
         }
@@ -230,7 +230,7 @@ private fun ProductCard(vm: AppViewModel, p: Product) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text("GHS ${p.price} per ${p.unit}. ${p.available} in stock. Warn at ${p.lowLevel}. " + if (p.active) "On sale." else "Not on sale.")
+            Text("GHS ${p.price} per ${p.unit}. ${stockQuantity(p.name, p.unit, p.available, p.availableEggs)} in stock. Warn at ${stockQuantity(p.name, p.unit, p.lowLevel)}. " + if (p.active) "On sale." else "Not on sale.")
             Field("New price for ${p.name} (GHS)", price, { price = it }, KeyboardType.Decimal)
             Field("New low stock level for ${p.name}", low, { low = it }, KeyboardType.Decimal)
             BigButton("Save changes to ${p.name}", enabled = !vm.busy && (price.isNotBlank() || low.isNotBlank())) {

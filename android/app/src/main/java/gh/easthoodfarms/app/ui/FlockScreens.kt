@@ -152,7 +152,7 @@ fun FlockApprovalsScreen(vm: AppViewModel) {
             waiting.forEach { r -> androidx.compose.runtime.key(r.id) { FlockRequestCard(vm, r, true) } }
         }
         Section("Current stock balance") {
-            vm.products.forEach { p -> Text("${p.name}: ${p.available} ${p.unit}.") }
+            vm.products.forEach { p -> Text("${p.name}: ${stockQuantity(p.name, p.unit, p.available, p.availableEggs)}.") }
         }
         Section("Recently approved") {
             if (approved.isEmpty()) Text("No approved records yet.")
