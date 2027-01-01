@@ -31,7 +31,7 @@ import {
   submitRequest, updateProduct,
 } from "./lib/stock.js";
 import {
-  approveFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
+  approveFlockRequest, correctFlockRequest, createFlock, flockDaily, flockFeed, flockHealth, flockProfit, flockWeight, listFlockRequests, listFlocks,
   recordFeed, recordHealth, recordWeight, rejectFlockRequest, submitFlockRecord, updateFlock,
 } from "./lib/flocks.js";
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "./lib/insights.js";
@@ -753,7 +753,13 @@ export function createApp() {
   });
   route("get", "/flocks/requests", MANAGERS, async (req, res) => res.json({ requests: await listFlockRequests(db(), req.user) }));
   route("post", "/flocks/requests/:id/approve", CEO_PLUS, async (req, res) => {
-    const stock = await approveFlockRequest(db(), req.user, Number(req.params.id), req.body ?? {}, ctxOf(req));
+    const body = req.body ?? {};
+    if (Object.hasOwn(body, "correction_reason")) {
+      const stock = await correctFlockRequest(db(), req.user, Number(req.params.id), body, ctxOf(req));
+      res.json({ ok: true, stock, message: stock.unchanged ? "No counts changed." : "Approved daily record corrected. Bird balances and saleable stock updated." });
+      return;
+    }
+    const stock = await approveFlockRequest(db(), req.user, Number(req.params.id), body, ctxOf(req));
     res.json({ ok: true, stock, message: eggStockMessage(stock) });
   });
   route("post", "/flocks/requests/:id/withdraw", MANAGERS, async (req, res) => {

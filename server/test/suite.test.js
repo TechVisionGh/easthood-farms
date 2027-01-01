@@ -903,3 +903,53 @@ test("poor GPS never blocks attendance or saves coordinates", async () => {
   assert.deepEqual(points.body, { accepted: 0, rejected: 1 });
   assert.equal((await api("POST", "shift/clock-out", { token: manager.token, json: {} })).status, 200);
 });
+
+test("approved mortality-only record can be corrected on the original date without duplicating stock", async () => {
+  const ceo = await makePerson("CEO"), manager = await makePerson("MANAGER");
+  const date = recentDate(1);
+  const flock = (await api("POST","flocks",{token:ceo.token,json:{name:"Correction house",birds:100,placed_date:recentDate(5)}})).body.id;
+  const product = (await api("POST","products",{token:ceo.token,json:{name:"Large eggs",unit:"crate",price:"45"}})).body.id;
+  assert.ok(product);
+  assert.equal((await api("POST","flocks/record",{token:manager.token,json:{date,lines:[{flock_id:flock,deaths:"10"}]}})).status,201);
+  const list = async () => (await api("GET","flocks/requests",{token:ceo.token})).body.requests;
+  const id = (await list())[0].id;
+  const path = "flocks/requests/"+id+"/approve";
+  assert.equal((await api("POST",path,{token:ceo.token,json:{}})).status,200);
+  const revision = (await list())[0].decided_at;
+  const body = {correction_reason:"Eggs omitted",expected_decided_at:revision,eggs_large:"75",eggs_cracked:"5",deaths:"8"};
+  assert.equal((await api("POST",path,{token:manager.token,json:body})).status,403);
+  assert.equal((await api("POST",path,{token:ceo.token,json:{...body,record_date:recentDate(2)}})).status,400);
+  const corrected = await api("POST",path,{token:ceo.token,json:body});
+  assert.equal(corrected.status,200,corrected.text);
+  let row = (await list())[0];
+  assert.equal(row.record_date,date);
+  assert.equal(row.eggs,"80.00");
+  assert.equal(row.deaths,8);
+  assert.equal(row.closing_birds,92);
+  assert.equal((await list()).length,1);
+  const [stock] = await db()`select sum(delta) as n from farm.stock_movements where product_id=${product}`;
+  assert.equal(stock.n,"2.50");
+  assert.equal((await api("POST",path,{token:ceo.token,json:body})).status,409);
+  const second = await api("POST",path,{token:ceo.token,json:{correction_reason:"Recount",expected_decided_at:row.decided_at,eggs_large:"45"}});
+  assert.equal(second.status,200,second.text);
+  row=(await list())[0];
+  assert.equal(row.eggs,"50.00");
+  const [balance] = await db()`select sum(delta) as n from farm.stock_movements where product_id=${product}`;
+  assert.equal(balance.n,"1.50");
+  const [audit] = await db()`select count(*) as n from farm.audit_events where action='flock.corrected'`;
+  assert.equal(Number(audit.n),2);
+  const daily=(await api("GET","flocks/daily?date="+date,{token:ceo.token})).body.flocks[0];
+  assert.equal(daily.closing,92);
+  assert.equal(daily.eggs,"50.00");
+  const impossible = await api("POST",path,{token:ceo.token,json:{correction_reason:"Invalid population",expected_decided_at:row.decided_at,deaths:"101"}});
+  assert.equal(impossible.status,409);
+  assert.equal((await list())[0].deaths,8);
+  // A later write-off has consumed the eggs, so a backdated reduction cannot
+  // silently create a negative balance or partially alter the bird counts.
+  const used = await api("POST","stock/requests",{token:ceo.token,json:{product_id:product,kind:"WRITE_OFF",quantity:"1.50",note:"Used stock",date:recentDate(0)}});
+  assert.equal(used.status,201,used.text);
+  const blocked = await api("POST",path,{token:ceo.token,json:{correction_reason:"Would remove used eggs",expected_decided_at:row.decided_at,eggs_large:"0",deaths:"9"}});
+  assert.equal(blocked.status,409,blocked.text);
+  assert.equal((await list())[0].deaths,8);
+  assert.equal((await list())[0].eggs,"50.00");
+});

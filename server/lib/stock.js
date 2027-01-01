@@ -236,6 +236,75 @@ export async function eggsIntoStock(t, r, grades, actorId, ctx) {
   return { added, missing };
 }
 
+
+/** Correct graded stock using the original receipt's audited product and unit. Never
+ * replay the old receipt, and never change an existing movement or a completed sale. */
+export async function correctEggStock(t, r, oldGrades, newGrades, actorId, reason, ctx) {
+  const changes = [];
+  for (const key of ["gl", "gm", "gs"]) {
+    if (oldGrades[key] === newGrades[key]) continue;
+    const size = SIZE_OF[key];
+    // The original approval and every correction record the actual stock-request ID.
+    const links = await t`select m.product_id, m.delta, p.unit, p.name,
+        json_unquote(json_extract(a.detail, '$.unit')) as original_unit
+      from farm.audit_events a join farm.stock_movements m on cast(a.target_id as unsigned) = m.request_id
+      join farm.products p on p.id = m.product_id
+      where a.action in ('stock.from_eggs', 'stock.egg_correction')
+        and a.target_type = 'StockRequest'
+        and json_unquote(json_extract(a.detail, '$.flock_request')) = ${String(r.id)}
+        and json_unquote(json_extract(a.detail, '$.size')) = ${size}`;
+    let product;
+    if (links.length) {
+      product = { id: links[0].product_id, name: links[0].name, unit: links[0].unit };
+      if (links.some(l => l.product_id !== product.id || l.original_unit !== product.unit))
+        throw new RuleError("The original egg product or unit has changed. Review the stock before correcting this record.");
+    } else {
+      // Previously unposted grades are not safe to guess at (they may have been loaded manually).
+      if (oldGrades[key] > 0) throw new RuleError("The original " + size + " egg stock receipt could not be verified. Review the stock before correcting that grade.");
+      const products = await t`select id, name, unit from farm.products where is_active = 1 order by id`;
+      product = eggProductFor(products, size);
+      if (!product) throw new RuleError("Set up an egg product for " + size + " eggs before correcting this record.");
+    }
+    const previous = links.reduce((n, l) => n + (parseCents(l.delta) ?? 0), 0);
+    const next = Math.round(newGrades[key] / EGGS_PER[product.unit]);
+    if (!Number.isSafeInteger(next)) throw new RuleError("The egg product unit is not supported.");
+    const delta = next - previous;
+    if (delta) changes.push({ product, delta, size, previous, next });
+  }
+  // Lock in product-ID order, consistently with stock/sales writers.
+  for (const id of [...new Set(changes.map(c => c.product.id))].sort((a,b) => a-b)) {
+    const [locked] = await t`select id, unit from farm.products where id = ${id} for update`;
+    if (!locked || changes.some(c=>c.product.id===id && c.product.unit!==locked.unit))
+      throw new RuleError("The egg product changed. Refresh and try again.");
+  }
+  const date = isoDay(r.record_date);
+  for (const id of [...new Set(changes.map(c => c.product.id))]) {
+    const delta = changes.filter(c => c.product.id === id).reduce((n,c) => n+c.delta,0);
+    const rows = await t`select effective_date, sum(delta) as n from farm.stock_movements where product_id = ${id}
+      group by effective_date order by effective_date`;
+    let balance = 0;
+    let atDate = 0;
+    for (const row of rows) {
+      balance += parseCents(row.n) ?? 0;
+      if (isoDay(row.effective_date) <= date) atDate = balance;
+      if (isoDay(row.effective_date) >= date && balance + delta < 0)
+        throw new RuleError("This correction would make historical stock negative. Review sales and stock first.");
+    }
+    if (atDate + delta < 0 || balance + delta < 0) throw new RuleError("This correction would make current stock negative. Review sales and stock first.");
+  }
+  for (const { product, delta, size, previous, next } of changes) {
+    const kind = delta > 0 ? "RECEIVE" : "WRITE_OFF";
+    const note = ("Correction of daily record #" + r.id + " (" + size + " eggs): " + reason).slice(0,300);
+    const [req] = await t`insert into farm.stock_requests (product_id, kind, quantity, note, submitted_by, record_date, status, decided_by, decided_at, approved_quantity)
+      values (${product.id}, ${kind}, ${fmt(Math.abs(delta))}, ${note}, ${actorId}, ${date}, 'APPROVED', ${actorId}, now(), ${fmt(Math.abs(delta))}) returning id`;
+    const [m] = await t`insert into farm.stock_movements (product_id, delta, reason, request_id, actor_id, note, effective_date)
+      values (${product.id}, ${fmt(delta)}, ${delta > 0 ? "RECEIVED" : "WRITE_OFF"}, ${req.id}, ${actorId}, ${note}, ${date}) returning id`;
+    await audit(t, actorId, "stock.egg_correction", { targetType: "StockRequest", targetId: req.id,
+      detail: { flock_request: r.id, size, unit: product.unit, previous: fmt(previous), corrected: fmt(next), delta: fmt(delta), movement: String(m.id) }, ctx });
+  }
+  return { adjusted: changes.map(c => ({ product: c.product.name, quantity: fmt(c.delta), unit: c.product.unit })) };
+}
+
 export async function approveRequest(q, ceo, id, counted, ctx) {
   await q.begin(async (t) => {
     const [r] = await t`select * from farm.stock_requests where id = ${id} for update`;
