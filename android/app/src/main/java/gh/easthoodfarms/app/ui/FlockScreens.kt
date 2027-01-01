@@ -161,11 +161,49 @@ fun FlockApprovalsScreen(vm: AppViewModel) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${r.flock}, ${r.recordDate}", fontWeight = FontWeight.Bold)
                         FlockRecordSummary(r)
+                        if (r.decisionNote.isNotBlank()) Text("Decision note: ${r.decisionNote}")
+                        androidx.compose.runtime.key(r.id, r.decidedAt) { ApprovedRecordCorrection(vm, r) }
                     }
                 }
             }
         }
         BigButton("Refresh", secondary = true) { vm.loadFlockApprovals() }
+    }
+}
+
+@Composable
+private fun ApprovedRecordCorrection(vm: AppViewModel, r: FlockRequest) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var reason by rememberSaveable { mutableStateOf("") }
+    var deaths by rememberSaveable { mutableStateOf("") }
+    var sold by rememberSaveable { mutableStateOf("") }
+    var culled by rememberSaveable { mutableStateOf("") }
+    var added by rememberSaveable { mutableStateOf("") }
+    var large by rememberSaveable { mutableStateOf("") }
+    var medium by rememberSaveable { mutableStateOf("") }
+    var small by rememberSaveable { mutableStateOf("") }
+    var cracked by rememberSaveable { mutableStateOf("") }
+    BigButton(if (open) "Cancel correction" else "Correct approved record", secondary = true, enabled = !vm.busy && r.decidedAt != null) { open = !open }
+    if (open) {
+        Text("The batch and date stay the same. Enter replacement totals, not extra eggs. Leave a field blank to keep its present count. Use individual eggs (one crate is 30 eggs).")
+        Field("Correct mortality", deaths, { deaths = it }, KeyboardType.Number)
+        Field("Correct birds sold", sold, { sold = it }, KeyboardType.Number)
+        Field("Correct birds culled", culled, { culled = it }, KeyboardType.Number)
+        Field("Correct birds added", added, { added = it }, KeyboardType.Number)
+        Field("Correct large eggs", large, { large = it }, KeyboardType.Number)
+        Field("Correct medium eggs", medium, { medium = it }, KeyboardType.Number)
+        Field("Correct small eggs", small, { small = it }, KeyboardType.Number)
+        Field("Correct cracked or broken eggs", cracked, { cracked = it }, KeyboardType.Number)
+        Field("Reason for correction", reason, { reason = it })
+        val fields = listOf("deaths" to deaths, "sold" to sold, "culled" to culled, "added" to added,
+            "eggs_large" to large, "eggs_medium" to medium, "eggs_small" to small, "eggs_cracked" to cracked)
+        val valid = reason.isNotBlank() && reason.trim().length <= 300 &&
+            fields.any { it.second.isNotBlank() } && fields.all { it.second.isBlank() || it.second.trim().matches(Regex("[0-9]{1,7}")) }
+        BigButton("Save correction for ${r.flock}", enabled = !vm.busy && valid && r.decidedAt != null) {
+            val body = JSONObject().put("correction_reason", reason.trim()).put("expected_decided_at", r.decidedAt)
+            fields.forEach { (key, value) -> if (value.isNotBlank()) body.put(key, value.trim()) }
+            vm.approveFlock(r.id, body)
+        }
     }
 }
 

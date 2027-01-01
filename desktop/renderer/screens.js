@@ -956,9 +956,24 @@ function FlockApprovals() {
     <//>
     <h2>Recently approved</h2>
     ${approved.length === 0 && html`<p>No approved records yet.</p>`}
-    <${Grid}>${approved.map(r => html`<${Card} key=${r.id} title=${r.flock + ", " + r.record_date}><${FlockRecordSummary} r=${r}/><//>`)}<//>
+    <${Grid}>${approved.map(r => html`<${Card} key=${r.id} title=${r.flock + ", " + r.record_date}><${FlockRecordSummary} r=${r}/>${r.decision_note && html`<p>Decision note: ${r.decision_note}</p>`}<${ApprovedRecordCorrection} key=${r.id + ":" + r.decided_at} r=${r}/><//>`)}<//>
     <${Actions}><${Btn} secondary onClick=${V.loadFlockApprovals}>Refresh<//><//>
   <//>`;
+}
+
+function ApprovedRecordCorrection({ r }) {
+  const [open,setOpen] = useState(false);
+  const [reason,setReason] = useState("");
+  const [v,bind] = useForm({deaths:"",sold:"",culled:"",added:"",eggs_large:"",eggs_medium:"",eggs_small:"",eggs_cracked:""});
+  const changed = Object.entries(v).filter(([,x]) => x.trim());
+  const valid = reason.trim() && reason.trim().length <= 300 && changed.length && changed.every(([,x]) => /^\d{1,7}$/.test(x.trim()));
+  return html`<div>
+    <${Btn} secondary enabled=${free() && !!r.decided_at} onClick=${() => setOpen(!open)}>${open ? "Cancel correction" : "Correct approved record"}<//>
+    ${open && html`<p>The date and batch stay the same. Enter replacement totals, not extra eggs. Leave a field blank to keep its present count. Enter individual eggs (one crate is 30 eggs).</p>
+      ${[["deaths","Correct mortality"],["sold","Correct birds sold"],["culled","Correct birds culled"],["added","Correct birds added"],["eggs_large","Correct large eggs"],["eggs_medium","Correct medium eggs"],["eggs_small","Correct small eggs"],["eggs_cracked","Correct cracked or broken eggs"]].map(([k,label])=>html`<${Field} key=${k} label=${label} mode="numeric" ...${bind(k)}/>`)}
+      <${Field} label="Reason for correction" value=${reason} onInput=${setReason}/>
+      <${Btn} enabled=${free() && !!valid} onClick=${() => V.approveFlock(r.id,{...Object.fromEntries(changed.map(([k,x])=>[k,x.trim()])),correction_reason:reason.trim(),expected_decided_at:r.decided_at})}>Save correction for ${r.flock}<//>`}
+  </div>`;
 }
 
 function FlockRequest({ r }) {

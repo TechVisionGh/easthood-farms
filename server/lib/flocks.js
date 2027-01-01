@@ -5,7 +5,7 @@
 import { audit } from "./audit.js";
 import { BadRequest, isUniqueViolation, NotFound, RuleError } from "./errors.js";
 import { fmt, parseCents } from "./money.js";
-import { eggsIntoStock, entryDate } from "./stock.js";
+import { correctEggStock, eggsIntoStock, entryDate } from "./stock.js";
 import { getFlockPrices } from "./settings.js";
 
 const MAX_BIRDS = 5_000_000;
@@ -416,6 +416,68 @@ export async function submitFlockRecord(q, user, b, ctx) {
     if (canApproveAll(user.role)) for (const id of ids) await applyFlockRequest(t, user, id, {}, ctx);
   });
   return ids.length;
+}
+
+
+/** A second approval is never a second production receipt. A privileged, reasoned
+ * correction edits the approved totals in place and appends only ledger differences. */
+export async function correctFlockRequest(q, ceo, id, b, ctx) {
+  if (!canApproveAll(ceo.role)) throw new RuleError("Only the General Manager can correct an approved record.");
+  const reason = String(b.correction_reason ?? "").trim();
+  if (!reason || reason.length > 300) throw new BadRequest("Enter a correction reason (1 to 300 characters).");
+  if (b.date !== undefined || b.record_date !== undefined || b.flock_id !== undefined)
+    throw new BadRequest("A correction cannot change the date or batch.");
+  return q.begin(async t => {
+    const [r] = await t`select * from farm.flock_requests where id = ${id} for update`;
+    if (!r) throw new NotFound();
+    if (r.status !== "APPROVED") throw new RuleError("Only approved records can be corrected.");
+    if (!b.expected_decided_at || new Date(r.decided_at).toISOString() !== b.expected_decided_at)
+      throw new RuleError("This record changed. Refresh and review it before correcting.");
+    const [flock] = await t`select id from farm.flocks where id = ${r.flock_id} and removed_at is null for update`;
+    if (!flock) throw new NotFound();
+    const present = k => b[k] !== undefined && b[k] !== null && String(b[k]).trim() !== "";
+    const birdKeys = ["deaths","culled","sold","added"];
+    const before = Object.fromEntries(birdKeys.map(k => [k, Number(r[k])]));
+    const after = Object.fromEntries(birdKeys.map(k => [k, present(k) ? count(b[k], k) : before[k]]));
+    const oldGrades = Object.fromEntries(["gl","gm","gs","gc"].map((k,i) => [k, parseCents(r[GRADE_KEYS[i]]) ?? 0]));
+    const newGrades = Object.fromEntries(["gl","gm","gs","gc"].map((k,i) => [k, present(GRADE_KEYS[i]) ? eggGrade(b[GRADE_KEYS[i]]) : oldGrades[k]]));
+    const oldEggs = parseCents(r.eggs) ?? 0;
+    const gradedBefore = Object.values(oldGrades).reduce((n,x) => n+x,0);
+    const gradeTouched = GRADE_KEYS.some(present);
+    if (gradeTouched && oldEggs !== gradedBefore && !GRADE_KEYS.every(present))
+      throw new BadRequest("This older record has ungraded eggs. Enter all four grade totals, including zero.");
+    const newEggs = gradeTouched ? Object.values(newGrades).reduce((n,x) => n+x,0) : oldEggs;
+    if (present("eggs")) throw new BadRequest("Correct the four individual egg grades, not the total.");
+    if (newEggs > MAX_EGG_CENTS) throw new BadRequest("Egg count is too large.");
+    const changes = [[after.added-before.added,"ADDED"],[before.deaths-after.deaths,"DEATH"],
+      [before.culled-after.culled,"CULL"],[before.sold-after.sold,"SOLD"]];
+    if (!changes.some(([d])=>d) && newEggs===oldEggs && Object.keys(oldGrades).every(k=>oldGrades[k]===newGrades[k]))
+      return { adjusted: [], unchanged: true };
+    const date = isoDay(r.record_date);
+    const net = changes.reduce((n,[d])=>n+d,0);
+    const days = await t`select effective_date, sum(delta) as n from farm.flock_movements
+      where flock_id = ${r.flock_id} group by effective_date order by effective_date`;
+    let balance=0, atDate=0;
+    for (const day of days) {
+      balance += Number(day.n);
+      if (isoDay(day.effective_date) <= date) atDate=balance;
+      if (isoDay(day.effective_date) >= date && balance+net<0)
+        throw new RuleError("This correction would leave a negative bird balance on that date or a later date.");
+    }
+    if (atDate+net<0 || balance+net<0) throw new RuleError("This correction would leave fewer than zero birds.");
+    const stock = await correctEggStock(t, r, oldGrades, newGrades, ceo.id, reason, ctx);
+    for (const [delta, kind] of changes) {
+      if (!delta) continue;
+      await t`insert into farm.flock_movements (flock_id, delta, reason, effective_date, request_id, actor_id, cause)
+        values (${r.flock_id}, ${delta}, ${kind}, ${date}, ${r.id}, ${ceo.id}, ${kind==="DEATH" ? r.cause : ""})`;
+    }
+    await t`update farm.flock_requests set deaths=${after.deaths}, culled=${after.culled}, sold=${after.sold}, added=${after.added},
+      eggs=${fmt(newEggs)}, eggs_large=${fmt(newGrades.gl)}, eggs_medium=${fmt(newGrades.gm)}, eggs_small=${fmt(newGrades.gs)}, eggs_cracked=${fmt(newGrades.gc)},
+      decided_by=${ceo.id}, decided_at=now(3), decision_note=${reason} where id=${id}`;
+    await audit(t, ceo.id, "flock.corrected", { targetType:"FlockRequest", targetId:id,
+      detail:{ date, reason, before:{...before,eggs:fmt(oldEggs),...oldGrades}, after:{...after,eggs:fmt(newEggs),...newGrades} }, ctx });
+    return stock;
+  });
 }
 
 export async function approveFlockRequest(q, ceo, id, b, ctx) {

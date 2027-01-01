@@ -470,6 +470,7 @@ data class FlockRequest(
     val eggsLarge: String = "0.00", val eggsMedium: String = "0.00", val eggsSmall: String = "0.00", val eggsCracked: String = "0.00",
     val openingBirds: Long? = null, val availableBeforeRecord: Long? = null, val closingBirds: Long? = null,
     val mortalityRate: String? = null, val productionRate: String? = null,
+    val decidedAt: String? = null,
 ) {
     val statusLabel get() = when (status) { "PENDING" -> "Waiting for the CEO"; "APPROVED" -> "Approved"; else -> "Rejected" }
 }
@@ -483,7 +484,7 @@ fun JSONObject.toFlockRequest(): FlockRequest = FlockRequest(
     openingBirds = if (has("opening_birds") && !isNull("opening_birds")) getLong("opening_birds") else null,
     availableBeforeRecord = if (has("available_before_record") && !isNull("available_before_record")) getLong("available_before_record") else null,
     closingBirds = if (has("closing_birds") && !isNull("closing_birds")) getLong("closing_birds") else null,
-    mortalityRate = str("mortality_rate"), productionRate = str("production_rate"),
+    mortalityRate = str("mortality_rate"), productionRate = str("production_rate"), decidedAt = str("decided_at"),
 )
 
 data class VaccineReminder(val flockId: Long, val flock: String, val name: String, val date: String, val status: String)
