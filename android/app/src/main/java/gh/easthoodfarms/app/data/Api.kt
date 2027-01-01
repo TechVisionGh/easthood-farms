@@ -398,6 +398,8 @@ class Api(
     suspend fun recordEnvironment(id: Long, body: JSONObject) { call("POST", "flocks/$id/environment", body) }
     // One request for the whole home overview, so the app makes a single round-trip after signing in.
     // Each section is null when its own query failed server-side, so the overview degrades gracefully.
+    suspend fun dailySales(date: String): DailySalesSummary = callQuery("daily-sales?date=" + java.net.URLEncoder.encode(date, "UTF-8")).toDailySalesSummary()
+
     suspend fun home(date: String): HomeFeed {
         val j = callQuery("home?date=$date")
         fun <T> arrOf(key: String, f: (JSONObject) -> T): List<T>? {

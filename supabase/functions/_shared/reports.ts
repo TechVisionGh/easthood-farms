@@ -206,3 +206,57 @@ export async function buildReport(
   }
   return { filename: `easthood-farms-${name}-${stamp}.csv`, csv: "﻿" + out.join("\r\n") + "\r\n" };
 }
+
+// General Manager's daily sales ledger. The selected day is the farm's Ghana calendar day.
+// Credit is booked on its creation date; ordinary sales on the day payment completes.
+// Collections are on the payment confirmation date, including repayments of older credit.
+export async function dailySalesSummary(q: Sql, date: string | null) {
+  const { from: day } = dateRange(date, date);
+  const start = new Date(day + "T00:00:00Z");
+  if (start.toISOString().slice(0, 10) !== day) throw new BadRequest("Choose a valid date.");
+  const end = new Date(start.getTime() + 86400000);
+  const lo = start.toISOString(), hi = end.toISOString();
+  const [sales] = await q`
+    select count(*) as sale_count, coalesce(sum(total_amount), 0) as sales_total,
+      coalesce(sum(case when is_credit then total_amount else 0 end), 0) as credit_sales
+    from farm.sales
+    where status in ('PAID', 'CREDIT')
+      and (case when is_credit then created_at else completed_at end) >= ${lo}
+      and (case when is_credit then created_at else completed_at end) < ${hi}`;
+  const [payments] = await q`
+    select coalesce(sum(case when p.method = 'CASH' then p.amount else 0 end), 0) as cash,
+      coalesce(sum(case when p.method <> 'CASH' then p.amount else 0 end), 0) as momo
+    from farm.payments p join farm.sales s on s.id = p.sale_id
+    where p.status = 'SUCCESSFUL' and s.status <> 'CANCELLED'
+      and p.confirmed_at >= ${lo} and p.confirmed_at < ${hi}`;
+  const rows = await q`
+    select i.description as name, p.unit, sum(i.quantity) as quantity,
+      sum(round(i.quantity * 30)) as crate_eggs, sum(round(i.quantity)) as piece_eggs
+    from farm.sale_items i join farm.sales s on s.id = i.sale_id
+    left join farm.products p on p.id = i.product_id
+    where s.status in ('PAID', 'CREDIT')
+      and (case when s.is_credit then s.created_at else s.completed_at end) >= ${lo}
+      and (case when s.is_credit then s.created_at else s.completed_at end) < ${hi}
+    group by i.description, p.unit order by i.description, p.unit`;
+  const products = rows.map(r => {
+    const unit = String(r.unit ?? "");
+    const name = String(r.name);
+    const egg = /\begg/i.test(name);
+    const eggs = egg && ["crate", "tray"].includes(unit.toLowerCase()) ? Number(r.crate_eggs)
+      : egg && ["piece", "pieces", "each", "egg", "eggs", "unit"].includes(unit.toLowerCase()) ? Number(r.piece_eggs) : null;
+    return { name, unit, quantity: fmt(parseCents(r.quantity) ?? 0), eggs };
+  });
+  const grades = { large: 0, medium: 0, small: 0 };
+  for (const product of products) {
+    if (product.eggs == null) continue;
+    const name = product.name.toLowerCase();
+    if (/\b(cracked|broken|damaged|extra large)\b/.test(name)) continue;
+    for (const grade of (["large", "medium", "small"] as const)) {
+      if (new RegExp("\\b" + grade + "\\b").test(name)) { grades[grade] += product.eggs; break; }
+    }
+  }
+  const cash = parseCents(payments.cash) ?? 0, momo = parseCents(payments.momo) ?? 0;
+  return { date: day, sale_count: Number(sales.sale_count), sales_total: fmt(parseCents(sales.sales_total) ?? 0),
+    credit_sales: fmt(parseCents(sales.credit_sales) ?? 0), cash_received: fmt(cash), momo_received: fmt(momo),
+    total_received: fmt(cash + momo), grades, total_eggs: products.reduce((n, p) => n + (p.eggs ?? 0), 0), products };
+}

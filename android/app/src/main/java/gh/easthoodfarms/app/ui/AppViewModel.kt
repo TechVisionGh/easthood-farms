@@ -532,6 +532,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun <T> optionalHomeFeed(block: suspend () -> T): T? =
         try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
+    suspend fun dailySales(date: String): gh.easthoodfarms.app.data.DailySalesSummary? {
+        val token = app.tokens.token
+        if (me?.isCeoLike != true) return null
+        val result = optionalHomeFeed { api.dailySales(date) }
+        return result?.takeIf { app.tokens.token == token && me?.isCeoLike == true }
+    }
+
     fun loadHome() = guarded {
         val session = me ?: return@guarded
         val token = app.tokens.token

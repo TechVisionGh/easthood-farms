@@ -50,6 +50,7 @@ async function ask(promise) {
   return r.data;
 }
 const get = (path, query) => ask(ef.api("GET", path, { query }));
+export const dailySales = (date) => get("daily-sales", { date });
 const post = (path, json) => ask(ef.api("POST", path, { json }));
 
 /** Runs an action with the busy sign on and shows any problem as a notice. Resolves true when it worked. */

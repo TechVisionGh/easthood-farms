@@ -32,7 +32,7 @@ import {
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "../_shared/insights.ts";
 import { flockEnvironment, recordEnvironment } from "../_shared/environment.ts";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "../_shared/expenses.ts";
-import { buildReport, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
+import { buildReport, dailySalesSummary, dateRange, REPORTS, type ReportName } from "../_shared/reports.ts";
 
 // ---------------------------------------------------------------- helpers
 
@@ -884,6 +884,7 @@ route("POST", "expenses/:id/void", CEO_ONLY, async ({ sql, user, ctx, params, bo
 
 // ---------------------------------------------------------------- reports (CSV downloads)
 
+route("GET", "daily-sales", CEO_ONLY, async ({ req, sql }) => json(await dailySalesSummary(sql, new URL(req.url).searchParams.get("date"))));
 route("GET", "reports/:which", MANAGERS, async ({ req, sql, user, ctx, params }) => {
   const which = params[0] as ReportName;
   if (!REPORTS.includes(which)) throw new NotFound();

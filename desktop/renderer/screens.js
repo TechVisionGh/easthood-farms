@@ -364,6 +364,41 @@ function Receipt({ id }) {
 
 // ------------------------------------------------------------------ CEO and manager home
 
+function DailySalesSummary() {
+  const [date, setDate] = useState(today());
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const who = vm.me.user.id;
+  useEffect(() => {
+    let active = true;
+    setResult(null); setFailure(null);
+    if (isDate(date)) V.dailySales(date).then((r) => { if (active) setResult(r); }, () => { if (active) setFailure(date); });
+    return () => { active = false; };
+  }, [date, refresh, who]);
+  const day = result?.date === date ? result : null;
+  const eggs = (n) => `${Math.floor(n / 30)} crates ${n % 30} pieces (${n} eggs)`;
+  return html`<${Section} title="Daily sales and history">
+    <label for="daily-sales-date">Sales date</label>
+    <input id="daily-sales-date" type="date" value=${date} max=${today()} onChange=${(e) => setDate(e.currentTarget.value)} />
+    <${Actions}><${Btn} secondary onClick=${() => {setDate(today());setRefresh(n=>n+1);}}>Today<//><${Btn} secondary enabled=${isDate(date)} onClick=${()=>setRefresh(n=>n+1)}>Refresh sales<//><//>
+    ${!isDate(date) ? html`<p>Choose a date to view sales.</p>` : failure === date ? html`<p role="alert">Sales data unavailable. Refresh to try again.</p>` : !day ? html`<p role="status">Loading daily sales…</p>` : html`
+      <${MetricTiles} items=${[
+        {label:"Total sales",value:"GHS "+day.sales_total,detail:day.sale_count+" completed or credit sales"},
+        {label:"Cash received",value:"GHS "+day.cash_received},
+        {label:"Mobile Money received",value:"GHS "+day.momo_received},
+        {label:"Total money received",value:"GHS "+day.total_received},
+        {label:"Credit sales booked",value:"GHS "+day.credit_sales},
+        {label:"Total eggs sold",value:eggs(day.total_eggs)},
+      ]} />
+      <h3>Eggs sold by size</h3><ul class="plain">${["large","medium","small"].map(size=>html`<li><strong>${size[0].toUpperCase()+size.slice(1)} eggs</strong>: ${eggs(day.grades[size])}</li>`)}</ul>
+      <h3>Products sold</h3>
+      ${day.products.length ? html`<ul class="plain">${day.products.map(p=>html`<li><strong>${p.name}</strong>: ${p.eggs == null ? p.quantity+" "+(p.unit || "units") : eggs(p.eggs)}</li>`)}</ul>` : html`<p>No completed or credit sales on this date.</p>`}
+      <p>Sales include credit booked on this date. Money received includes any credit repayments collected on this date. Cancelled sales are excluded.</p>
+    `}
+  <//>`;
+}
+
 function StaffList() {
   useLoad(V.loadHome);
   const overview = vm.overview;
@@ -382,6 +417,7 @@ function StaffList() {
       {label:"Staff on shift",value:overview.onShift,detail:overview.staffCount == null ? "" : "Of " + overview.staffCount + " assigned staff"},
       {label:"KYC reviews",value:overview.kycPending,detail:"Awaiting review",tone:overview.kycPending > 0 ? "attention" : ""},
     ]} />` : html`<p>Loading the farm overview…</p>`}
+    ${vm.isCeo && html`<${DailySalesSummary} />`}
     ${overview && html`<${Section} title="Farm health and biosecurity alerts">
       ${overview.vaccines == null || overview.operations == null ? html`<p>Alerts unavailable. Refresh to try again.</p>` : html`
         <p>${overview.vaccines.length} vaccination reminders due within 7 days; ${overview.operations.reduce((n,r)=>n+r.open_count,0)} open follow-ups.</p>
