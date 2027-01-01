@@ -1017,3 +1017,38 @@ test("approved mortality-only record can be corrected on the original date witho
   assert.equal((await list())[0].deaths,8);
   assert.equal((await list())[0].eggs,"50.00");
 });
+
+// ---------------------------------------------------------------- daily sales history
+test("General Manager daily sales combines normalized egg quantities and confirmed payments, excluding open and cancelled sales", async () => {
+  const ceo = await makePerson("CEO");
+  const manager = await makePerson("MANAGER");
+  const { cashier } = await readyCashier(manager);
+  const product_id = await stockedProduct("10.00", "Large eggs");
+  const day = recentDate();
+  const create = async (quantity, extra = {}) => (await api("POST", "sales", { token: cashier.token, json: { items: [{ product_id, quantity }], ...extra } })).body;
+  const paid = await create("17.93");
+  assert.equal((await api("POST", `sales/${paid.id}/pay/cash`, { token: cashier.token, json: { tendered: "180.00" } })).body.status, "PAID");
+  const credit = await create("2.87", { credit: true, customer_name: "Test Buyer", customer_phone: "0244000111" });
+  assert.equal(credit.status, "CREDIT");
+  await create("1");
+  const cancelled = await create("1");
+  await api("POST", `sales/${cancelled.id}/cancel`, { token: cashier.token });
+  const path = "daily-sales?date=" + day;
+  const r = await api("GET", path, { token: ceo.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sales_total, "208.00");
+  assert.equal(r.body.cash_received, "179.30");
+  assert.equal(r.body.total_received, "179.30");
+  assert.equal(r.body.credit_sales, "28.70");
+  assert.equal(r.body.sale_count, 2);
+  assert.equal(r.body.total_eggs, 624);
+  assert.deepEqual(r.body.grades, { large: 624, medium: 0, small: 0 });
+  assert.equal(r.body.products.length, 1);
+  assert.equal(r.body.products[0].eggs, 624);
+  assert.equal((await api("GET", path, { token: manager.token })).status, 403);
+  assert.equal((await api("GET", path, { token: cashier.token })).status, 403);
+  const prior = await api("GET", "daily-sales?date=" + recentDate(1), { token: ceo.token });
+  assert.equal(prior.body.sales_total, "0.00");
+  assert.equal(prior.body.total_eggs, 0);
+  assert.equal((await api("GET", "daily-sales?date=2026-02-30", { token: ceo.token })).status, 400);
+});

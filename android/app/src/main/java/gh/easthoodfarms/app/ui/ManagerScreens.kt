@@ -64,6 +64,7 @@ fun StaffListScreen(vm: AppViewModel) {
             FarmMetric("Staff on shift", overview?.onShift?.toString() ?: missing, overview?.staffCount?.let { "Of $it staff" } ?: "Your team"),
             FarmMetric("KYC awaiting review", overview?.staffCount?.let { pendingKyc.toString() } ?: missing, "Staff verification"),
         ))
+        if (isCeo) DailySalesSection(vm)
         Section("Farm health and biosecurity alerts") {
             val alerts = overview?.farmAlerts
             if (alerts == null) Text(if (vm.busy) "Loading alerts" else "Alerts unavailable. Refresh to try again.")
@@ -126,6 +127,50 @@ fun StaffListScreen(vm: AppViewModel) {
         }
         AppLockToggle(vm)
         BigButton("Sign out", secondary = true) { vm.logout() }
+    }
+}
+
+
+@Composable
+private fun DailySalesSection(vm: AppViewModel) {
+    var date by rememberSaveable { mutableStateOf(farmToday().toString()) }
+    var selected by rememberSaveable { mutableStateOf(date) }
+    var refresh by remember { mutableStateOf(0) }
+    var result by remember { mutableStateOf<gh.easthoodfarms.app.data.DailySalesSummary?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val valid = runCatching { java.time.LocalDate.parse(date).toString() == date && java.time.LocalDate.parse(date) <= farmToday() }.getOrDefault(false)
+    LaunchedEffect(selected, refresh, vm.me?.userId) {
+        result = null
+        failed = false
+        result = vm.dailySales(selected)
+        failed = result == null
+    }
+    fun eggs(n: Long) = "${n / 30} crates ${n % 30} pieces ($n eggs)"
+    Section("Daily sales and history") {
+        Field("Sales date (YYYY-MM-DD)", date, { date = it })
+        BigButton("View sales for selected date", enabled = valid) { selected = date; refresh++ }
+        BigButton("Today", secondary = true) { date = farmToday().toString(); selected = date; refresh++ }
+        val day = result?.takeIf { it.date == selected }
+        Text("Sales for $selected", fontWeight = FontWeight.Bold)
+        if (day == null) Text(if (failed) "Sales data unavailable. Select the date again to retry." else "Loading daily sales…")
+        else {
+            FarmMetricGrid(listOf(
+                FarmMetric("Total sales", "GHS " + day.salesTotal, "${day.saleCount} completed or credit sales"),
+                FarmMetric("Cash received", "GHS " + day.cashReceived, ""),
+                FarmMetric("Mobile Money received", "GHS " + day.momoReceived, ""),
+                FarmMetric("Total money received", "GHS " + day.totalReceived, ""),
+                FarmMetric("Credit sales booked", "GHS " + day.creditSales, ""),
+                FarmMetric("Total eggs sold", eggs(day.totalEggs), ""),
+            ))
+            Text("Eggs sold by size", fontWeight = FontWeight.Bold)
+            KeyValue("Large eggs", eggs(day.large))
+            KeyValue("Medium eggs", eggs(day.medium))
+            KeyValue("Small eggs", eggs(day.small))
+            Text("Products sold", fontWeight = FontWeight.Bold)
+            if (day.products.isEmpty()) Text("No completed or credit sales on this date.")
+            day.products.forEach { p -> KeyValue(p.name, p.eggs?.let { eggs(it) } ?: (p.quantity + " " + p.unit.ifBlank { "units" })) }
+            Text("Sales include credit booked on this date. Money received includes any credit repayments collected on this date. Cancelled sales are excluded.")
+        }
     }
 }
 

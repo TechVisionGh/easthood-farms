@@ -37,7 +37,7 @@ import {
 import { flockInsights, recordOperation, resolveOperation, saveTargets, farmHealthAlerts, farmOperationsAlerts } from "./lib/insights.js";
 import { flockEnvironment, recordEnvironment } from "./lib/environment.js";
 import { expenseOptions, listExpenses, recordExpense, voidExpense } from "./lib/expenses.js";
-import { buildReport, dateRange, REPORTS } from "./lib/reports.js";
+import { buildReport, dailySalesSummary, dateRange, REPORTS } from "./lib/reports.js";
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const isCeoLike = (role) => role === "CEO" || role === "DEVELOPER";
@@ -837,6 +837,10 @@ export function createApp() {
   });
 
   // ---------------------------------------------------------------- reports (CSV)
+  route("get", "/daily-sales", CEO_PLUS, async (req, res) => {
+    if (req.query.date != null && typeof req.query.date !== "string") throw new BadRequest("Choose a valid date.");
+    res.json(await dailySalesSummary(db(), req.query.date));
+  });
   route("get", "/reports/:which", MANAGERS, async (req, res) => {
     const sql = db();
     const which = req.params.which;

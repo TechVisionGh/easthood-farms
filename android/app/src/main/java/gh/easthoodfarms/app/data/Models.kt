@@ -518,3 +518,11 @@ fun JSONObject.toFlockInsights(): FlockInsights {
         list("health_alerts").map { it.toVaccineReminder() },
         list("operations").map { FarmOperation(it.getLong("id"),it.getString("record_date"),it.getString("kind"),it.getString("reference"),it.getString("note"),it.getString("recorder"),it.getBoolean("open"),it.optString("resolution"),it.optString("resolver")) })
 }
+
+data class DailySalesProduct(val name: String, val unit: String, val quantity: String, val eggs: Long?)
+data class DailySalesSummary(val date: String, val saleCount: Int, val salesTotal: String, val creditSales: String,
+    val cashReceived: String, val momoReceived: String, val totalReceived: String, val totalEggs: Long, val large: Long, val medium: Long, val small: Long, val products: List<DailySalesProduct>)
+fun JSONObject.toDailySalesSummary() = DailySalesSummary(getString("date"), getInt("sale_count"), getString("sales_total"),
+    getString("credit_sales"), getString("cash_received"), getString("momo_received"), getString("total_received"), getLong("total_eggs"),
+    getJSONObject("grades").getLong("large"), getJSONObject("grades").getLong("medium"), getJSONObject("grades").getLong("small"),
+    list("products").map { DailySalesProduct(it.getString("name"), it.optString("unit"), it.getString("quantity"), if (it.isNull("eggs")) null else it.getLong("eggs")) })
