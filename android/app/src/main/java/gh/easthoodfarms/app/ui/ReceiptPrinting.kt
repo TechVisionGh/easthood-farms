@@ -15,13 +15,16 @@ import android.print.pdf.PrintedPdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TabStopSpan
 import java.io.FileOutputStream
 
-internal enum class ReceiptPaper(val label: String, val media: PrintAttributes.MediaSize, val widthPoints: Int, val fontPoints: Float) {
-    A4("A4 (210 × 297 mm)", PrintAttributes.MediaSize.ISO_A4, 354, 10f),
-    A5("A5 (148 × 210 mm)", PrintAttributes.MediaSize.ISO_A5, 354, 10f),
-    THERMAL_80("80 mm thermal receipt", PrintAttributes.MediaSize("receipt_80", "80 mm receipt", 3150, 7874), 204, 10f),
-    THERMAL_58("58 mm thermal receipt", PrintAttributes.MediaSize("receipt_58", "58 mm receipt", 2283, 7874), 136, 9f),
+internal enum class ReceiptPaper(val label: String, val media: PrintAttributes.MediaSize, val fontPoints: Float) {
+    A4("A4 (210 × 297 mm)", PrintAttributes.MediaSize.ISO_A4, 12f),
+    A5("A5 (148 × 210 mm)", PrintAttributes.MediaSize.ISO_A5, 11f),
+    THERMAL_80("80 mm thermal receipt", PrintAttributes.MediaSize("receipt_80", "80 mm receipt", 3150, 7874), 10f),
+    THERMAL_58("58 mm thermal receipt", PrintAttributes.MediaSize("receipt_58", "58 mm receipt", 2283, 7874), 9f),
 }
 
 internal fun printSaleReceipt(context: Context, reference: String, text: String, paper: ReceiptPaper) {
@@ -60,10 +63,15 @@ private class ReceiptPrintAdapter(
             val document = PrintedPdfDocument(context, newAttributes)
             try {
                 val area = document.pageContentRect
-                val width = minOf(paper.widthPoints, area.width())
+                val width = area.width()
                 require(width > 0 && area.height() > 0)
                 val paint = TextPaint().apply { color = Color.BLACK; textSize = paper.fontPoints; isAntiAlias = true }
-                val wrapped = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                // Wide paper uses the printable width for amount columns. Thermal paper
+                // keeps the compact, wrapped receipt. Printer-provided margins always win.
+                val source = SpannableString(text).apply {
+                    if (text.contains('\t')) setSpan(TabStopSpan.Standard((width * 0.70f).toInt()), 0, length, Spanned.SPAN_PARAGRAPH)
+                }
+                val wrapped = StaticLayout.Builder.obtain(source, 0, source.length, paint, width)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setLineSpacing(0f, 1.2f)
                     .build()

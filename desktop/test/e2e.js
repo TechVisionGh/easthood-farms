@@ -255,7 +255,7 @@ async function main() {
     await menu("Expenditure");
     await menu("Stock: view");
     await see("Sent and waiting (3)");
-    const oldCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Stock received: 1.00 crate of Eggs, Large" }) });
+    const oldCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Stock received: 1 crates 0 pieces of Eggs, Large" }) });
     await oldCard.getByLabel("Reason for deleting pending record").fill("Training mistake");
     await oldCard.getByRole("button", { name: "Withdraw pending record" }).click();
     await notice("Pending record withdrawn");
@@ -339,10 +339,10 @@ async function main() {
     await fill("Eggs, Large collected or received", "100");
     await fill("Eggs, Large broken or lost", "2");
     await fill("Note, for example house or flock (optional)", "Bought in");
-    await see("Closing balance once approved: 98.00 crate");
+    await see("Closing balance once approved: 98 crates 0 pieces");
     await click("Save daily record");
     await notice("Daily record saved");
-    await see("Eggs, Large: 98.00 crate at GHS 45.50.");
+    await see("Eggs, Large: 98 crates 0 pieces at GHS 45.50.");
     await click("Daily Record");
     await heading("Daily Record");
     await see("Waiting for your approval (2)");
@@ -365,22 +365,22 @@ async function main() {
     await click("Approve record for House 1");
     await notice("Added to stock: 6.70 crate of Eggs, Large");
     await see("Waiting for your approval (0)");
-    await see("Eggs, Large: 104.70 crate.");
+    await see("Eggs, Large: 104 crates 21 pieces.");
     assert.equal(await summaryValue(card(`House 1, ${today}`), "Closing number of birds").innerText(), "495");
     await menu("Birds: flocks and daily records");
     await see("Total live birds: 595");
     assert.equal(await page.getByRole("button", { name: "Approve record for House 1", exact: true }).count(), 0);
     // 201 large eggs are 6.70 crates on top of the 98 the CEO loaded.
     await menu("Stock: approve and load");
-    await see("Eggs, Large: 104.70 crate at GHS 45.50.");
+    await see("Eggs, Large: 104 crates 21 pieces at GHS 45.50.");
     // The two old manager requests still waiting: one approved, one rejected.
     await see("Waiting for your approval (2)");
-    await card("Stock received: 2.00 crate of Eggs, Large").getByRole("button", { name: /^Approve/ }).click();
+    await card("Stock received: 2 crates 0 pieces of Eggs, Large").getByRole("button", { name: /^Approve/ }).click();
     await notice("Approved");
-    await card("Stock received: 3.00 crate of Eggs, Large").getByLabel("Reason, if you reject").fill("Already in the daily record");
-    await card("Stock received: 3.00 crate of Eggs, Large").getByRole("button", { name: /^Reject/ }).click();
+    await card("Stock received: 3 crates 0 pieces of Eggs, Large").getByLabel("Reason, if you reject").fill("Already in the daily record");
+    await card("Stock received: 3 crates 0 pieces of Eggs, Large").getByRole("button", { name: /^Reject/ }).click();
     await see("Waiting for your approval (0)");
-    await see("Eggs, Large: 106.70 crate at GHS 45.50.");
+    await see("Eggs, Large: 106 crates 21 pieces at GHS 45.50.");
     await menu("Expenditure");
     await click("Void this entry");
     await fill("Reason for voiding", "Entered twice");
@@ -438,7 +438,16 @@ async function main() {
     await page.emulateMedia({ media: "print" });
     assert.equal(await paper.isVisible(), false);
     assert.equal(await page.locator(".receipt").isVisible(), true);
-    assert.ok((await page.locator(".receipt").boundingBox()).width <= 183);
+    assert.ok((await page.locator(".receipt").boundingBox()).width <= 220);
+    assert.equal(await page.locator(".receipt-lines").isVisible(), true);
+    await page.emulateMedia({ media: "screen" });
+    await paper.selectOption("A4");
+    await page.emulateMedia({ media: "print" });
+    const wideReceipt = await page.locator(".receipt").boundingBox();
+    const printableContent = await page.locator(".content").boundingBox();
+    assert.ok(wideReceipt.width >= printableContent.width - 2, "A4 receipt fills the printable content");
+    assert.ok((await page.locator(".receipt-lines").boundingBox()).width >= wideReceipt.width - 12);
+    assert.equal(await page.locator(".receipt pre").isVisible(), false);
     await page.emulateMedia({ media: "screen" });
     await click("Save receipt as a file");
     await notice("Receipt saved");

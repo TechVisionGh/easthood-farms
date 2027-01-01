@@ -6,4 +6,5 @@ data class StockAlert(
     val available: String,
     val lowLevel: String,
     val status: String,
+    val availableEggs: Long? = null,
 )

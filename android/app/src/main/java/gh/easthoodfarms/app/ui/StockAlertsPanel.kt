@@ -33,7 +33,7 @@ fun StockAlertsPanel(vm: AppViewModel) {
                 vm.stockAlerts.take(4).forEach { alert ->
                     Text(
                         "${if (alert.status == "OUT_OF_STOCK") "Out of stock" else "Low stock"}: " +
-                            "${alert.name}, ${alert.available} ${alert.unit} available, threshold ${alert.lowLevel}.",
+                            "${alert.name}, ${stockQuantity(alert.name, alert.unit, alert.available, alert.availableEggs)} available, threshold ${stockQuantity(alert.name, alert.unit, alert.lowLevel)}.",
                     )
                 }
                 if (vm.stockAlerts.size > 4) Text(

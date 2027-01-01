@@ -287,6 +287,7 @@ class Api(
                 available = row.optString("available"),
                 lowLevel = row.optString("low_level"),
                 status = row.optString("status"),
+                availableEggs = row.optString("available_eggs").toLongOrNull(),
             )
         }
     }

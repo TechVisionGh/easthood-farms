@@ -303,13 +303,13 @@ fun JSONObject.toEmailStatus(): EmailStatus {
 
 data class Product(
     val id: Long, val name: String, val unit: String, val price: String, val lowLevel: String,
-    val active: Boolean, val available: String, val low: Boolean,
+    val active: Boolean, val available: String, val low: Boolean, val availableEggs: Long? = null,
 )
 
 fun JSONObject.toProduct(): Product = Product(
     id = getLong("id"), name = getString("name"), unit = getString("unit"), price = getString("price"),
     lowLevel = getString("low_level"), active = getBoolean("active"), available = getString("available"),
-    low = getBoolean("low"),
+    low = getBoolean("low"), availableEggs = str("available_eggs")?.toLongOrNull(),
 )
 
 data class StockRequest(
@@ -350,6 +350,7 @@ data class ExpenseOptions(val categories: List<String>, val feedItems: List<Stri
 data class DailyProduct(
     val id: Long, val name: String, val unit: String, val opening: String, val received: String, val writtenOff: String,
     val sold: String, val closing: String, val waitingReceived: String, val waitingWrittenOff: String,
+    val openingEggs: Long? = null, val receivedEggs: Long? = null, val writtenOffEggs: Long? = null, val soldEggs: Long? = null, val closingEggs: Long? = null,
 )
 
 fun JSONObject.toDaily(): DailyProduct = DailyProduct(
@@ -357,6 +358,8 @@ fun JSONObject.toDaily(): DailyProduct = DailyProduct(
     received = getString("received"), writtenOff = getString("written_off"), sold = getString("sold"),
     closing = getString("closing"), waitingReceived = getString("waiting_received"),
     waitingWrittenOff = getString("waiting_written_off"),
+    openingEggs = str("opening_eggs")?.toLongOrNull(), receivedEggs = str("received_eggs")?.toLongOrNull(),
+    writtenOffEggs = str("written_off_eggs")?.toLongOrNull(), soldEggs = str("sold_eggs")?.toLongOrNull(), closingEggs = str("closing_eggs")?.toLongOrNull(),
 )
 
 data class Flock(val id: Long, val name: String, val breed: String, val placedDate: String, val active: Boolean, val birds: Int)

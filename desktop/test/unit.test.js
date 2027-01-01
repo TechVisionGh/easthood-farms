@@ -131,3 +131,16 @@ test("farm overview distinguishes missing daily records, genuine zeros, and appr
   assert.equal(farmOverview({}).eggs, null);
   assert.equal(farmOverview({}).stockAlerts, null);
 });
+
+
+test("egg stock carries every 30 pieces into a crate and respects exact ledger counts", async () => {
+  const f = await import("../renderer/format.js").catch(() => null) ?? await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(path.join(__dirname, "../renderer/format.js"), "utf8"))}`);
+  const product = { name: "Eggs, Large", unit: "crate" };
+  const eggs = f.crateEggs("17", "28") + f.crateEggs("2", "26");
+  assert.equal(eggs, 624);
+  assert.equal(f.stockQuantity(product, "20.80", eggs), "20 crates 24 pieces");
+  assert.equal(f.stockQuantity(product, "19.54"), "19 crates 16 pieces");
+  assert.equal(f.stockQuantity(product, "0.18", 6), "0 crates 6 pieces");
+  assert.equal(f.stockQuantity(product, "1.00"), "1 crates 0 pieces");
+  assert.equal(f.stockQuantity({ name: "Feed", unit: "crate" }, "19.54"), "19.54 crate");
+});

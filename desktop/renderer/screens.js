@@ -2,7 +2,7 @@
 import { html, useEffect, useRef, useState } from "./vendor/htm-preact.js";
 import * as V from "./vm.js";
 import {
-  amount, beforeDot, cents, crateEggs, dailyProductionPercent, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText,
+  amount, beforeDot, cents, crateEggs, dailyProductionPercent, eggCrates, eventLabel, isDate, kycLabel, methodLabel, minutesLabel, prettyTime, reasonLabel, receiptText, stockQuantity,
   requestLabel, roleLabel, secretLabel, statusLabel, times, today, two, whole,
 } from "./format.js";
 import {
@@ -257,7 +257,7 @@ function NewSale() {
     <p>Choose what the customer is buying. Prices are set by the CEO and only stock the CEO approved is listed.</p>
     ${vm.products.length === 0 && free() && html`<p><strong>There is nothing in stock to sell right now. Ask your manager to record stock and the CEO to approve it.</strong></p>`}
     <${Grid}>${vm.products.map((p) => html`<${Card} key=${p.id} title=${p.name}>
-      <p>GHS ${p.price} per ${p.unit}. ${p.available} ${p.unit} in stock.</p>
+      <p>GHS ${p.price} per ${p.unit}. ${stockQuantity(p, p.available, p.available_eggs)} in stock.</p>
       <${Field} label=${`Quantity of ${p.name} (${p.unit})`} mode="decimal" value=${q[p.id] ?? ""} onInput=${(t) => setQ((o) => ({ ...o, [p.id]: t }))} /><//>`)}<//>
     <p class="total" role="status">Total: GHS ${two(total)}</p>
     ${bad && html`<p class="error">A quantity is not a number.</p>`}
@@ -343,7 +343,7 @@ function Receipt({ id }) {
   if (sale?.status !== "PAID") return html`<${Page} title="Receipt"><p>Receipts are available for paid sales only.</p><//>`;
   const text = receiptText(sale);
   return html`<${Page} title="Receipt">
-    <section class=${"card receipt receipt-" + paper} aria-label="Eastward Farms receipt"><${Logo} size="48" /><pre>${text}</pre></section>
+    <section class=${"card receipt receipt-" + paper} aria-label="Eastward Farms receipt"><${Logo} size="48" /><pre>${text}</pre><div class="receipt-print-only"><h2>Eastward Farms receipt</h2><p>Sale ${sale.reference} · ${prettyTime(sale.completed_at)}</p><table class="receipt-lines"><thead><tr><th>Item / quantity × price</th><th>Amount (GHS)</th></tr></thead><tbody>${sale.items.map((i) => html`<tr><td>${i.description}<div>${i.quantity} × ${i.unit_price}</div></td><td>${i.line_total}</td></tr>`)}</tbody><tfoot><tr><th>Total GHS</th><th>${sale.total}</th></tr></tfoot></table>${sale.payments.filter((p) => p.status === "SUCCESSFUL").map((p) => html`<p>${methodLabel(p.method)}: GHS ${p.amount}${p.method === "CASH" ? ` (received ${p.amount_tendered}, change ${p.change_given})` : ""}</p>`)}</div></section>
     <div class="field receipt-print-settings">
       <label for="receipt-paper-size">Receipt paper size</label>
       <select id="receipt-paper-size" value=${paper} onChange=${(e) => setPaper(e.currentTarget.value)}>
@@ -618,7 +618,7 @@ function StockAlerts() {
     ${error ? html`<p class="error">Alerts unavailable: ${error}</p>`
       : a.length === 0 ? html`<p>No products are below their alert threshold.</p>`
       : html`<p>${a.length} ${a.length === 1 ? "product needs" : "products need"} attention.</p><ul class="plain">${a.map((x, n) => html`<li key=${n}>
-          <strong>${x.status === "OUT_OF_STOCK" ? "Out of stock" : "Low stock"}</strong>: ${x.name}, ${x.available} ${x.unit} available, threshold ${x.low_level}.</li>`)}</ul>`}
+          <strong>${x.status === "OUT_OF_STOCK" ? "Out of stock" : "Low stock"}</strong>: ${x.name}, ${stockQuantity(x, x.available, x.available_eggs)} available, threshold ${stockQuantity(x, x.low_level)}.</li>`)}</ul>`}
     <${Btn} secondary enabled=${free()} onClick=${V.loadStockAlerts}>Refresh inventory alerts<//><//>`;
 }
 
@@ -637,7 +637,7 @@ function Stock() {
       <${Section} title="In stock now">
         ${vm.products.length === 0 && free() && html`<p>${vm.isCeo ? "No products yet. Open Products and prices to add them." : "No products yet. The CEO adds them."}</p>`}
         <ul class="plain">${vm.products.map((p) => {
-          const text = `${p.name}: ${p.available} ${p.unit} at GHS ${p.price}.${!p.active ? " Not on sale." : p.low ? " Low stock." : ""}`;
+          const text = `${p.name}: ${stockQuantity(p, p.available, p.available_eggs)} at GHS ${p.price}.${!p.active ? " Not on sale." : p.low ? " Low stock." : ""}`;
           return html`<li key=${p.id}>${p.low && p.active ? html`<strong>${text}</strong>` : text}</li>`;
         })}</ul><//><//>
     <h2>${vm.isCeo ? "Waiting for your approval" : "Sent and waiting"} (${waiting.length})</h2>
@@ -645,12 +645,12 @@ function Stock() {
     <${Grid}>${waiting.map((r) => html`<${StockRequest} key=${r.id} r=${r} />`)}<//>
     <h2>Recently decided</h2>
     ${history.length === 0 && html`<p>Nothing yet.</p>`}
-    <ul class="plain">${history.map((r) => html`<li key=${r.id}>${kindLabel(r.kind)}: ${r.quantity} ${r.unit} of ${r.product}${r.approved_quantity ? `, approved ${r.approved_quantity}` : ""}. ${requestLabel(r.status)}. ${prettyTime(r.submitted_at)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
+    <ul class="plain">${history.map((r) => html`<li key=${r.id}>${kindLabel(r.kind)}: ${stockQuantity(r, r.quantity)} of ${r.product}${r.approved_quantity ? `, approved ${stockQuantity(r, r.approved_quantity)}` : ""}. ${requestLabel(r.status)}. ${prettyTime(r.submitted_at)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
     <${Actions}><${Btn} secondary onClick=${V.loadStock}>Refresh<//><//><//>`;
 }
 function StockRequest({ r }) {
   const [v, bind] = useForm({ counted: "", reason: "" });
-  return html`<${Card} title=${`${kindLabel(r.kind)}: ${r.quantity} ${r.unit} of ${r.product}`}>
+  return html`<${Card} title=${`${kindLabel(r.kind)}: ${stockQuantity(r, r.quantity)} of ${r.product}`}>
     <p>By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.note ? ` Note: ${r.note}` : ""}</p>
     ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p><${Field} label="Reason for deleting pending record" ...${bind("reason")}/><${Btn} secondary enabled=${free() && v.reason.trim()} onClick=${() => V.withdrawStock(r.id, v.reason)}>Withdraw pending record<//>` : html`
       <${Field} label=${`Quantity you counted (leave empty to accept ${r.quantity})`} mode="decimal" ...${bind("counted")} />
@@ -682,12 +682,12 @@ function CeoStockRecord() {
     <div class="narrow left"><${Field} label="Date (year-month-day)" value=${date} onInput=${setDate} /></div>
     ${vm.daily.length === 0 && free() && html`<p>There are no products yet. The CEO adds them under Products and prices.</p>`}
     <${Grid}>${vm.daily.map((p) => html`<${Card} key=${p.id} title=${p.name}>
-      <p>Opening balance: ${p.opening} ${p.unit}</p>
-      ${(amount(p.received) || amount(p.written_off) || amount(p.sold)) > 0 && html`<p>Already on this day: received ${p.received}, broken or lost ${p.written_off}, sold ${p.sold}.</p>`}
+      <p>Opening balance: ${stockQuantity(p, p.opening, p.opening_eggs)}</p>
+      ${(amount(p.received) || amount(p.written_off) || amount(p.sold)) > 0 && html`<p>Already on this day: received ${stockQuantity(p, p.received, p.received_eggs)}, broken or lost ${stockQuantity(p, p.written_off, p.written_off_eggs)}, sold ${stockQuantity(p, p.sold, p.sold_eggs)}.</p>`}
       ${(amount(p.waiting_received) || amount(p.waiting_written_off)) > 0 && html`<p>Waiting for CEO approval: ${p.waiting_received} received, ${p.waiting_written_off} broken or lost.</p>`}
       <${Field} label=${`${p.name} collected or received`} mode="decimal" value=${got[p.id] ?? ""} onInput=${put(setGot, p.id)} />
       <${Field} label=${`${p.name} broken or lost`} mode="decimal" value=${lost[p.id] ?? ""} onInput=${put(setLost, p.id)} />
-      <p>Closing balance once approved: ${two(amount(p.closing) + amount(got[p.id]) - amount(lost[p.id]))} ${p.unit}</p><//>`)}<//>
+      <p>Closing balance once approved: ${stockQuantity(p, two(amount(p.closing) + amount(got[p.id]) - amount(lost[p.id])), p.closing_eggs == null ? null : Number(p.closing_eggs) + Math.round(amount(got[p.id]) * 30 / 100) - Math.round(amount(lost[p.id]) * 30 / 100))}</p><//>`)}<//>
     <div class="narrow left"><${Field} label="Note, for example house or flock (optional)" value=${note} onInput=${setNote} /></div>
     ${bad && html`<p class="error">One of the amounts is not a number.</p>`}
     <${Actions}><${Btn} enabled=${free() && anything && !bad && isDate(date)} onClick=${() => V.submitProduction(date, note,
@@ -725,7 +725,7 @@ function Products() {
 function Product({ p }) {
   const [v, bind, clear] = useForm({ price: "", low: "" });
   return html`<${Card} title=${p.name}>
-    <p>GHS ${p.price} per ${p.unit}. ${p.available} in stock. Warn at ${p.low_level}. ${p.active ? "On sale." : "Not on sale."}</p>
+    <p>GHS ${p.price} per ${p.unit}. ${stockQuantity(p, p.available, p.available_eggs)} in stock. Warn at ${stockQuantity(p, p.low_level)}. ${p.active ? "On sale." : "Not on sale."}</p>
     <${Field} label=${`New price for ${p.name} (GHS)`} mode="decimal" ...${bind("price")} />
     <${Field} label=${`New low stock level for ${p.name}`} mode="decimal" ...${bind("low")} />
     <${Btn} enabled=${free() && (v.price.trim() || v.low.trim())} onClick=${async () => { if (await V.updateProduct(p.id, v)) clear(); }}>Save changes to ${p.name}<//>
@@ -952,7 +952,7 @@ function FlockApprovals() {
     ${waiting.length === 0 && html`<p>No daily records waiting for approval.</p>`}
     <${Grid}>${waiting.map(r => html`<${FlockRequest} key=${r.id} r=${r}/>`)}<//>
     <${Section} title="Current stock balance">
-      ${vm.products.map(p => html`<p key=${p.id}>${p.name}: ${p.available} ${p.unit}.</p>`)}
+      ${vm.products.map(p => html`<p key=${p.id}>${p.name}: ${stockQuantity(p, p.available, p.available_eggs)}.</p>`)}
     <//>
     <h2>Recently approved</h2>
     ${approved.length === 0 && html`<p>No approved records yet.</p>`}

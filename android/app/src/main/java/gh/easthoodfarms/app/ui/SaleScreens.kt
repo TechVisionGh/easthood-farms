@@ -107,7 +107,7 @@ fun NewSaleScreen(vm: AppViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("GHS ${p.price} per ${p.unit}. ${p.available} ${p.unit} in stock.")
+                    Text("GHS ${p.price} per ${p.unit}. ${stockQuantity(p.name, p.unit, p.available, p.availableEggs)} in stock.")
                     Field("Quantity of ${p.name} (${p.unit})", quantities.value[p.id].orEmpty(), {
                         quantities.value = quantities.value + (p.id to it)
                     }, KeyboardType.Decimal)
@@ -291,7 +291,24 @@ fun ReceiptScreen(vm: AppViewModel, id: Long) {
         }
         BigButton("Print receipt") {
             try {
-                printSaleReceipt(ctx, sale.reference, text, selectedPaper)
+                val printText = if (selectedPaper == ReceiptPaper.A4 || selectedPaper == ReceiptPaper.A5) buildString {
+                    appendLine("Eastward Farms receipt")
+                    appendLine("Sale ${sale.reference}")
+                    appendLine(prettyTime(sale.completedAt))
+                    appendLine()
+                    appendLine("Item / quantity × price\tAmount (GHS)")
+                    sale.items.forEach {
+                        appendLine(it.description)
+                        appendLine("${it.quantity} × ${it.unitPrice}\t${it.lineTotal}")
+                    }
+                    appendLine()
+                    appendLine("Total GHS\t${sale.total}")
+                    sale.payments.filter { it.status == "SUCCESSFUL" }.forEach {
+                        appendLine("${it.methodLabel}: GHS ${it.amount}")
+                        if (it.method == "CASH") appendLine("Received ${it.amountTendered}, change ${it.changeGiven}")
+                    }
+                } else text
+                printSaleReceipt(ctx, sale.reference, printText, selectedPaper)
             } catch (_: Exception) {
                 vm.say("Printing could not start. Check that a print service is enabled on this device.")
             }

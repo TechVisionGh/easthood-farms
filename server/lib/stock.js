@@ -21,18 +21,25 @@ export async function onHand(q, productId) {
   return parseCents(r.n) ?? 0;
 }
 
+// Egg crates and trays contain 30 pieces. Round each movement back to whole eggs
+// before summing so separately rounded flock receipts cannot accumulate display drift.
+const eggCrateProduct = (p) => /\begg/i.test(p.name) && ["crate", "tray"].includes(String(p.unit).toLowerCase());
+const eggCount = (p, value) => eggCrateProduct(p) ? Number(value ?? 0) : null;
+
 const productJson = (p, available) => ({
   id: p.id, name: p.name, unit: p.unit, price: fmt(parseCents(p.price) ?? 0),
   low_level: fmt(parseCents(p.low_level) ?? 0), active: p.is_active,
-  available: fmt(available), low: available <= (parseCents(p.low_level) ?? 0),
+  available: fmt(available), available_eggs: eggCount(p, p.on_hand_eggs), low: available <= (parseCents(p.low_level) ?? 0),
 });
 
 /** Cashiers see only active products that are in stock; managers and the CEO see everything. */
 export async function listProducts(q, forCashier) {
   const rows = forCashier
-    ? await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand
+    ? await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand,
+                coalesce((select sum(round(m.delta * 30)) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand_eggs
               from farm.products p where p.is_active = 1 order by p.name`
-    : await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand
+    : await q`select p.*, coalesce((select sum(delta) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand,
+                coalesce((select sum(round(m.delta * 30)) from farm.stock_movements m where m.product_id = p.id), 0) as on_hand_eggs
               from farm.products p order by p.name`;
   return rows
     .map((p) => productJson(p, parseCents(p.on_hand) ?? 0))
@@ -44,7 +51,7 @@ export async function lowStockAlerts(q) {
   return products
     .filter((p) => p.active && (parseCents(p.low_level) ?? 0) > 0 && (parseCents(p.available) ?? 0) <= (parseCents(p.low_level) ?? 0))
     .map((p) => ({
-      id: p.id, name: p.name, unit: p.unit, available: p.available, low_level: p.low_level,
+      id: p.id, name: p.name, unit: p.unit, available: p.available, available_eggs: p.available_eggs, low_level: p.low_level,
       status: (parseCents(p.available) ?? 0) <= 0 ? "OUT_OF_STOCK" : "LOW_STOCK",
     }));
 }
@@ -460,7 +467,12 @@ export async function dailyStock(q, dateInput) {
       coalesce(sum(case when m.effective_date = ${d} and m.reason = 'RECEIVED' then m.delta else 0 end), 0) as received,
       coalesce(-sum(case when m.effective_date = ${d} and m.reason = 'WRITE_OFF' then m.delta else 0 end), 0) as written_off,
       coalesce(-sum(case when m.effective_date = ${d} and m.reason in ('SALE', 'SALE_CANCELLED') then m.delta else 0 end), 0) as sold,
-      coalesce(sum(case when m.effective_date <= ${d} then m.delta else 0 end), 0) as closing
+      coalesce(sum(case when m.effective_date <= ${d} then m.delta else 0 end), 0) as closing,
+      coalesce(sum(case when m.effective_date < ${d} then round(m.delta * 30) else 0 end), 0) as opening_eggs,
+      coalesce(sum(case when m.effective_date = ${d} and m.reason = 'RECEIVED' then round(m.delta * 30) else 0 end), 0) as received_eggs,
+      coalesce(-sum(case when m.effective_date = ${d} and m.reason = 'WRITE_OFF' then round(m.delta * 30) else 0 end), 0) as written_off_eggs,
+      coalesce(-sum(case when m.effective_date = ${d} and m.reason in ('SALE', 'SALE_CANCELLED') then round(m.delta * 30) else 0 end), 0) as sold_eggs,
+      coalesce(sum(case when m.effective_date <= ${d} then round(m.delta * 30) else 0 end), 0) as closing_eggs
     from farm.products p left join farm.stock_movements m on m.product_id = p.id
     where p.is_active = 1 group by p.id order by p.name`;
   const pending = await q`select product_id, kind, sum(quantity) as qty from farm.stock_requests
@@ -472,6 +484,8 @@ export async function dailyStock(q, dateInput) {
       opening: fmt(parseCents(r.opening) ?? 0), received: fmt(parseCents(r.received) ?? 0),
       written_off: fmt(parseCents(r.written_off) ?? 0), sold: fmt(parseCents(r.sold) ?? 0),
       closing: fmt(parseCents(r.closing) ?? 0),
+      opening_eggs: eggCount(r, r.opening_eggs), received_eggs: eggCount(r, r.received_eggs),
+      written_off_eggs: eggCount(r, r.written_off_eggs), sold_eggs: eggCount(r, r.sold_eggs), closing_eggs: eggCount(r, r.closing_eggs),
       waiting_received: fmt(wait("RECEIVE")), waiting_written_off: fmt(wait("WRITE_OFF")),
     };
   });

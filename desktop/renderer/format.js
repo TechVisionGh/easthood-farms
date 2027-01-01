@@ -46,6 +46,15 @@ export function eggCrates(gradeCounts) {
   const eggs = gradeCounts.reduce((n, value) => n + whole(value), 0);
   return { eggs, crates: Math.floor(eggs / 30), loose: eggs % 30 };
 }
+/** Present a crate-based egg quantity as whole crates and leftover pieces, not a decimal suffix.
+ * Exact egg counts from the stock ledger take precedence; older servers fall back to decimal conversion. */
+export function stockQuantity(product, quantity, exactEggs = null) {
+  const unit = String(product.unit || "").toLowerCase();
+  if (!/\begg/i.test(product.name || product.product || "") || !["crate", "tray"].includes(unit)) return `${quantity} ${product.unit}`;
+  const eggs = exactEggs != null && Number.isSafeInteger(Number(exactEggs)) ? Number(exactEggs) : Math.sign(amount(quantity)) * Math.round(Math.abs(amount(quantity)) * 30 / 100);
+  const n = Math.abs(eggs);
+  return `${eggs < 0 ? "-" : ""}${Math.floor(n / 30)} ${unit}s ${n % 30} pieces`;
+}
 export const beforeDot = (t) => String(t).split(".")[0];
 
 const from = (map) => (value) => map[value] ?? value;
