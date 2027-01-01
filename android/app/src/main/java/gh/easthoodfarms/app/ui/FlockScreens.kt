@@ -172,19 +172,13 @@ private fun FlockRequestCard(vm: AppViewModel, r: FlockRequest, isCeo: Boolean) 
 
 // ------------------------------------------------------------------ the daily bird record
 
-// Crates are 30 whole eggs. Mixed values retain loose eggs without rounding.
-internal fun crateEggs(text: String?): Int? {
-    val input = text.orEmpty().trim()
-    if (input.isEmpty()) return 0
-    val mixed = Regex("""([0-9]{1,5})\s*\+\s*([0-9]{1,2})""").matchEntire(input)
-    val eggs = if (mixed != null) {
-        val (crates, loose) = mixed.destructured
-        if (loose.toInt() >= 30) return null
-        crates.toInt() * 30 + loose.toInt()
-    } else {
-        if (!Regex("""[0-9]{1,5}(\.[0-9]{1,4})?""").matches(input)) return null
-        runCatching { input.toBigDecimal().multiply(java.math.BigDecimal(30)).intValueExact() }.getOrNull() ?: return null
-    }
+// Crate and loose egg counts are separate whole numbers.
+internal fun crateEggs(crates: String?, pieces: String?): Int? {
+    val c = crates.orEmpty().trim()
+    val p = pieces.orEmpty().trim()
+    val whole = Regex("[0-9]{1,6}")
+    if ((c.isNotEmpty() && !whole.matches(c)) || (p.isNotEmpty() && !whole.matches(p))) return null
+    val eggs = (c.toIntOrNull() ?: 0) * 30 + (p.toIntOrNull() ?: 0)
     return eggs.takeIf { it <= 999_999 }
 }
 
@@ -203,17 +197,21 @@ fun RecordFlocksScreen(vm: AppViewModel) {
     var egMedium by remember(date) { mutableStateOf(mapOf<Long, String>()) }
     var egSmall by remember(date) { mutableStateOf(mapOf<Long, String>()) }
     var egCracked by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var largePieces by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var mediumPieces by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var smallPieces by remember(date) { mutableStateOf(mapOf<Long, String>()) }
+    var crackedPieces by remember(date) { mutableStateOf(mapOf<Long, String>()) }
     // The opening count comes from the records. Nobody types it.
     LaunchedEffect(date) { if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(date)) vm.loadFlockDay(date) }
 
     fun i(t: String?) = t?.trim()?.toIntOrNull() ?: 0
-    fun e(t: String?) = if (isCeo) t?.trim()?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO else java.math.BigDecimal(crateEggs(t) ?: 0)
-    fun eggPayload(t: String?) = if (isCeo || t.isNullOrBlank()) t.orEmpty() else crateEggs(t).toString()
-    fun eggsTyped(id: Long) = e(egLarge[id]) + e(egMedium[id]) + e(egSmall[id]) + e(egCracked[id])
+    fun e(c: String?, p: String?) = if (isCeo) c?.trim()?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO else java.math.BigDecimal(crateEggs(c, p) ?: 0)
+    fun eggEntered(c: String?, p: String?) = !c.isNullOrBlank() || (!isCeo && !p.isNullOrBlank())
+    fun eggPayload(c: String?, p: String?) = if (isCeo || !eggEntered(c, p)) c.orEmpty() else crateEggs(c, p).toString()
+    fun eggsTyped(id: Long) = e(egLarge[id], largePieces[id]) + e(egMedium[id], mediumPieces[id]) + e(egSmall[id], smallPieces[id]) + e(egCracked[id], crackedPieces[id])
     fun birdFields(id: Long) = if (isCeo) listOf(deaths[id], culled[id], sold[id], added[id]) else listOf(deaths[id], sold[id])
-    fun eggFields(id: Long) = listOf(egLarge[id], egMedium[id], egSmall[id], egCracked[id])
-    fun numericFields(id: Long) = birdFields(id) + eggFields(id)
-    fun hasEntry(id: Long) = numericFields(id).any { !it.isNullOrBlank() }
+    fun eggFields(id: Long) = listOf(egLarge[id] to largePieces[id], egMedium[id] to mediumPieces[id], egSmall[id] to smallPieces[id], egCracked[id] to crackedPieces[id])
+    fun hasEntry(id: Long) = birdFields(id).any { !it.isNullOrBlank() } || eggFields(id).any { (c,p) -> eggEntered(c,p) }
     val datedFlocks = if (vm.flockDayDate == date) vm.flockDay else emptyList()
     val shownFlocks = datedFlocks.filter { (isCeo && selectedFlock == 0L) || it.id == selectedFlock }
     val editable = shownFlocks.filter { !it.waiting && !it.recorded }
@@ -223,7 +221,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
         fun wholeValid(value: String?, limit: Long) = value.isNullOrBlank() ||
             (value.trim().matches(Regex("[0-9]{1,7}")) && (value.trim().toLongOrNull() ?: Long.MAX_VALUE) <= limit)
         birdFields(f.id).all { wholeValid(it, 5_000_000L) } &&
-            eggFields(f.id).all { if (isCeo) wholeValid(it, 999_999L) else crateEggs(it) != null } &&
+            eggFields(f.id).all { (c,p) -> if (isCeo) wholeValid(c, 999_999L) else crateEggs(c,p) != null } &&
             eggsTyped(f.id) <= java.math.BigDecimal(999_999) && closing(f) >= 0
     }
 
@@ -271,24 +269,36 @@ fun RecordFlocksScreen(vm: AppViewModel) {
                     }
                     Field("${f.name} birds sold", sold[f.id].orEmpty(), { sold = sold + (f.id to it) }, KeyboardType.Number)
                     if (isCeo) Field("${f.name} birds added", added[f.id].orEmpty(), { added = added + (f.id to it) }, KeyboardType.Number)
-                    Text(if (isCeo) "Eggs collected, by grade — enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if none were collected." else "Enter crates by egg grade. One crate has 30 eggs. For loose eggs, enter 2+5 for two crates and five eggs, or 0+5 for five eggs. Enter zero if none.", fontWeight = FontWeight.Bold)
+                    Text(if (isCeo) "Eggs collected, by grade — enter individual eggs, not crates. One crate contains 30 eggs. Enter zero if none were collected." else "Enter full crates and loose pieces in separate boxes. One crate has 30 eggs. Leave an unused box blank or enter zero.", fontWeight = FontWeight.Bold)
                     val suffix = if (isCeo) "" else " (crates)"
-                    val keyboard = if (isCeo) KeyboardType.Number else KeyboardType.Ascii
+                    val keyboard = KeyboardType.Number
                     Field("${f.name} large eggs$suffix", egLarge[f.id].orEmpty(), { egLarge = egLarge + (f.id to it) }, keyboard)
-                    if (!isCeo && !egLarge[f.id].isNullOrBlank()) crateEggs(egLarge[f.id])?.let { Text("Large eggs: $it individual eggs.") }
+                    if (!isCeo) {
+                        Field("${f.name} large eggs (pieces)", largePieces[f.id].orEmpty(), { largePieces = largePieces + (f.id to it) }, KeyboardType.Number)
+                        if (eggEntered(egLarge[f.id], largePieces[f.id])) crateEggs(egLarge[f.id], largePieces[f.id])?.let { Text("Large eggs: $it individual eggs.") }
+                    }
                     Field("${f.name} medium eggs$suffix", egMedium[f.id].orEmpty(), { egMedium = egMedium + (f.id to it) }, keyboard)
-                    if (!isCeo && !egMedium[f.id].isNullOrBlank()) crateEggs(egMedium[f.id])?.let { Text("Medium eggs: $it individual eggs.") }
+                    if (!isCeo) {
+                        Field("${f.name} medium eggs (pieces)", mediumPieces[f.id].orEmpty(), { mediumPieces = mediumPieces + (f.id to it) }, KeyboardType.Number)
+                        if (eggEntered(egMedium[f.id], mediumPieces[f.id])) crateEggs(egMedium[f.id], mediumPieces[f.id])?.let { Text("Medium eggs: $it individual eggs.") }
+                    }
                     Field("${f.name} small eggs$suffix", egSmall[f.id].orEmpty(), { egSmall = egSmall + (f.id to it) }, keyboard)
-                    if (!isCeo && !egSmall[f.id].isNullOrBlank()) crateEggs(egSmall[f.id])?.let { Text("Small eggs: $it individual eggs.") }
+                    if (!isCeo) {
+                        Field("${f.name} small eggs (pieces)", smallPieces[f.id].orEmpty(), { smallPieces = smallPieces + (f.id to it) }, KeyboardType.Number)
+                        if (eggEntered(egSmall[f.id], smallPieces[f.id])) crateEggs(egSmall[f.id], smallPieces[f.id])?.let { Text("Small eggs: $it individual eggs.") }
+                    }
                     Field("${f.name} cracked or broken eggs$suffix", egCracked[f.id].orEmpty(), { egCracked = egCracked + (f.id to it) }, keyboard)
-                    if (!isCeo && !egCracked[f.id].isNullOrBlank()) crateEggs(egCracked[f.id])?.let { Text("Cracked or broken eggs: $it individual eggs.") }
+                    if (!isCeo) {
+                        Field("${f.name} cracked or broken eggs (pieces)", crackedPieces[f.id].orEmpty(), { crackedPieces = crackedPieces + (f.id to it) }, KeyboardType.Number)
+                        if (eggEntered(egCracked[f.id], crackedPieces[f.id])) crateEggs(egCracked[f.id], crackedPieces[f.id])?.let { Text("Cracked or broken eggs: $it individual eggs.") }
+                    }
                     val closing = closing(f)
-                    if (valid && listOf(egLarge[f.id], egMedium[f.id], egSmall[f.id], egCracked[f.id]).any { !it.isNullOrBlank() }) {
+                    if (valid && eggFields(f.id).any { (c,p) -> eggEntered(c,p) }) {
                         val rate = if (closing > 0) eggsTyped(f.id).multiply(java.math.BigDecimal(100)).divide(java.math.BigDecimal(closing), 1, java.math.RoundingMode.HALF_UP) else null
                         val n = eggsTyped(f.id).toBigInteger()
                         val crate = java.math.BigInteger.valueOf(30)
                         Text("Total eggs: $n; ${n.divide(crate)} full crates and ${n.remainder(crate)} loose eggs." + (if (rate != null) ". Production rate: $rate percent." else ""))
-                        if (!isCeo) Text("Saleable eggs: ${n.subtract(e(egCracked[f.id]).toBigInteger())}. Cracked and broken eggs count toward production only.")
+                        if (!isCeo) Text("Saleable eggs: ${n.subtract(e(egCracked[f.id], crackedPieces[f.id]).toBigInteger())}. Cracked and broken eggs count toward production only.")
                     }
                     Text("Closing birds once approved: $closing")
                     }
@@ -296,7 +306,7 @@ fun RecordFlocksScreen(vm: AppViewModel) {
             }
         }
         if (shownFlocks.isNotEmpty() && editable.isEmpty()) Text("All selected flocks already have a record for this date. Choose another date or flock.")
-        if (!valid) Text(if (isCeo) "Enter valid whole numbers. Deaths, culled and sold birds cannot exceed available birds plus additions." else "Enter whole bird counts and valid egg crates (for example 2, 0.5 or 2+5). Deaths and sold birds cannot exceed available birds.", color = MaterialTheme.colorScheme.error)
+        if (!valid) Text(if (isCeo) "Enter valid whole numbers. Deaths, culled and sold birds cannot exceed available birds plus additions." else "Enter whole, nonnegative counts of crates, pieces and birds. Deaths and sold birds cannot exceed available birds.", color = MaterialTheme.colorScheme.error)
         if (isCeo) {
             Field("Note (optional)", note, { note = it })
             Text(if (selectedFlock == 0L) "Submit all filled, unrecorded flock records. Blank and already recorded flocks are skipped." else "Submit only the selected flock’s record.")
@@ -307,8 +317,8 @@ fun RecordFlocksScreen(vm: AppViewModel) {
             }.map {
                 JSONObject().put("flock_id", it.id).put("deaths", deaths[it.id].orEmpty()).put("cause", cause[it.id].orEmpty())
                     .put("culled", culled[it.id].orEmpty()).put("sold", sold[it.id].orEmpty()).put("added", added[it.id].orEmpty())
-                    .put("eggs_large", eggPayload(egLarge[it.id])).put("eggs_medium", eggPayload(egMedium[it.id]))
-                    .put("eggs_small", eggPayload(egSmall[it.id])).put("eggs_cracked", eggPayload(egCracked[it.id]))
+                    .put("eggs_large", eggPayload(egLarge[it.id], largePieces[it.id])).put("eggs_medium", eggPayload(egMedium[it.id], mediumPieces[it.id]))
+                    .put("eggs_small", eggPayload(egSmall[it.id], smallPieces[it.id])).put("eggs_cracked", eggPayload(egCracked[it.id], crackedPieces[it.id]))
             }
             vm.submitFlockRecord(date, note, lines)
         }
