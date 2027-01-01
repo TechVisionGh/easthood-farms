@@ -629,9 +629,9 @@ function Stock() {
   const waiting = vm.stockRequests.filter((r) => r.status === "PENDING");
   const history = vm.stockRequests.filter((r) => r.status !== "PENDING");
   return html`<${Page} title="Stock">
-    <p>${vm.isCeo ? "Eggs come into stock when you approve the production manager's daily record. You can also load stock yourself with Daily record: load stock, and it counts at once."
+    <p>${vm.isCeo ? "Approve the Production Manager’s daily bird records here. Approved saleable eggs update stock automatically. Use Load Stock only for other stock additions."
       : "Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added here by themselves."}</p>
-    <${Actions}>${vm.isCeo ? html`<${Btn} onClick=${() => V.go("RecordStock")}>Daily record: load stock<//>`
+    <${Actions}>${vm.isCeo ? html`<${Btn} onClick=${() => V.go("FlockApprovals")}>Daily Record<//><${Btn} secondary onClick=${() => V.go("RecordStock")}>Load Stock<//>`
       : html`<${Btn} onClick=${() => V.go("RecordFlocks")}>Daily record: eggs, deaths and birds<//>`}<//>
     <${Grid}><${StockAlerts} />
       <${Section} title="In stock now">
@@ -917,15 +917,61 @@ function Flocks() {
     <ul class="plain">${history.map((r) => html`<li key=${r.id}>${r.flock}, ${r.record_date}: ${flockSummary(r)}. ${requestLabel(r.status)}.${r.decision_note ? ` Reason: ${r.decision_note}.` : ""}</li>`)}</ul>
     <${Actions}><${Btn} secondary onClick=${V.loadFlocks}>Refresh<//><//><//>`;
 }
+function eggQuantityLabel(value) {
+  const n = Math.round(amount(value) / 100);
+  return `${Math.floor(n / 30)} crates ${n % 30} pieces (${n} eggs)`;
+}
+function FlockRecordSummary({ r }) {
+  const value = (n) => n == null ? "Unavailable" : String(n);
+  const percent = (n) => n == null ? "Not applicable" : `${n}%`;
+  const grades = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"];
+  const ungraded = amount(r.eggs) > grades.reduce((sum, k) => sum + amount(r[k]), 0);
+  return html`<${KeyValue} rows=${[
+    ["Opening number of birds", value(r.opening_birds)],
+    ...(r.available_before_record != null && r.available_before_record !== r.opening_birds ? [["Birds available before this record", value(r.available_before_record)]] : []),
+    ["Mortality", `${r.deaths} birds (${percent(r.mortality_rate)})`],
+    ["Birds sold", value(r.sold)],
+    ["Total eggs picked", eggQuantityLabel(r.eggs)],
+    ["Production percentage", percent(r.production_rate)],
+    ["Large eggs picked", eggQuantityLabel(r.eggs_large)],
+    ["Medium eggs picked", eggQuantityLabel(r.eggs_medium)],
+    ["Small eggs picked", eggQuantityLabel(r.eggs_small)],
+    ["Cracked eggs", eggQuantityLabel(r.eggs_cracked)],
+    ["Saleable eggs (graded)", eggQuantityLabel(String((amount(r.eggs_large) + amount(r.eggs_medium) + amount(r.eggs_small)) / 100))],
+    [r.status === "APPROVED" ? "Closing number of birds" : "Projected closing number of birds", value(r.closing_birds)],
+  ]}/>${ungraded && html`<p>Older record: some eggs have no grade and cannot be added to graded stock automatically.</p>`}`;
+}
+
+function FlockApprovals() {
+  useLoad(V.loadFlockApprovals);
+  const waiting = vm.flockRequests.filter(r => r.status === "PENDING");
+  const approved = vm.flockRequests.filter(r => r.status === "APPROVED");
+  return html`<${Page} title="Daily Record">
+    <p>Review the Production Manager’s daily production separately for each batch. Approving updates the bird balance and saleable stock.</p>
+    <h2>Waiting for your approval (${waiting.length})</h2>
+    ${waiting.length === 0 && html`<p>No daily records waiting for approval.</p>`}
+    <${Grid}>${waiting.map(r => html`<${FlockRequest} key=${r.id} r=${r}/>`)}<//>
+    <${Section} title="Current stock balance">
+      ${vm.products.map(p => html`<p key=${p.id}>${p.name}: ${p.available} ${p.unit}.</p>`)}
+    <//>
+    <h2>Recently approved</h2>
+    ${approved.length === 0 && html`<p>No approved records yet.</p>`}
+    <${Grid}>${approved.map(r => html`<${Card} key=${r.id} title=${r.flock + ", " + r.record_date}><${FlockRecordSummary} r=${r}/><//>`)}<//>
+    <${Actions}><${Btn} secondary onClick=${V.loadFlockApprovals}>Refresh<//><//>
+  <//>`;
+}
+
 function FlockRequest({ r }) {
   const [v, bind] = useForm({ deaths: "", culled: "", sold: "", added: "", eggs: "", eggs_large: "", eggs_medium: "", eggs_small: "", eggs_cracked: "" });
   const [reason, setReason] = useState("");
+  const [correcting, setCorrecting] = useState(false);
   const graded = ["eggs_large", "eggs_medium", "eggs_small", "eggs_cracked"].some(k => amount(r[k]) > 0);
-  const approve = () => V.approveFlock(r.id, Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()])));
+  const approve = () => V.approveFlock(r.id, correcting ? Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()).map(([k, x]) => [k, x.trim()])) : {});
   return html`<${Card} title=${`${r.flock}, ${r.record_date}`}>
-    <p>${flockSummary(r)}. By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.cause ? ` Cause given: ${r.cause}.` : ""}</p>
+    ${vm.isCeo ? html`<${FlockRecordSummary} r=${r}/><p>Submitted by ${r.submitted_by}, ${prettyTime(r.submitted_at)}.</p>` : html`<p>${flockSummary(r)}. By ${r.submitted_by}, ${prettyTime(r.submitted_at)}.${r.cause ? ` Cause given: ${r.cause}.` : ""}</p>`}
     ${!vm.isCeo ? html`<p>Status: ${requestLabel(r.status)}.</p><${Field} label="Reason for deleting pending record" value=${reason} onInput=${setReason}/><${Btn} secondary enabled=${free() && reason.trim()} onClick=${() => V.withdrawFlock(r.id, reason)}>Withdraw pending record<//>` : html`
-      <p>Leave a box empty to accept what the manager sent. Type a number only to correct it.</p>
+      <${Btn} secondary onClick=${() => setCorrecting(!correcting)}>${correcting ? "Cancel corrections" : "Correct submitted counts"}<//>
+      ${correcting && html`<p>Leave a box empty to accept the submitted count. The summary above shows the original submission.</p>
       <${Field} label="Deaths you counted" mode="numeric" ...${bind("deaths")} /><${Field} label="Culled you counted" mode="numeric" ...${bind("culled")} />
       <${Field} label="Birds sold you confirm" mode="numeric" ...${bind("sold")} /><${Field} label="Birds added you confirm" mode="numeric" ...${bind("added")} />
       ${graded ? html`
@@ -934,7 +980,7 @@ function FlockRequest({ r }) {
         <${Field} label="Medium eggs you confirm" mode="numeric" ...${bind("eggs_medium")} />
         <${Field} label="Small eggs you confirm" mode="numeric" ...${bind("eggs_small")} />
         <${Field} label="Cracked eggs you confirm" mode="numeric" ...${bind("eggs_cracked")} />
-      ` : html`<${Field} label="Eggs collected you confirm" mode="numeric" ...${bind("eggs")} />`}
+      ` : html`<${Field} label="Eggs collected you confirm" mode="numeric" ...${bind("eggs")} />`}`}
       <p>Approving adds the large, medium and small eggs to stock. Cracked eggs are not added.</p>
       <${Btn} enabled=${free()} onClick=${approve}>Approve record for ${r.flock}<//>
       <${Field} label="Reason, if you reject" value=${reason} onInput=${setReason} />
@@ -1247,6 +1293,6 @@ export const Starting = () => html`<${Page} title="Eastward Farms" showBack=${fa
 export const SCREENS = {
   Login, ForgotPassword, ResetWithCode, CashierHome, Kyc, Pos, NewSale, SaleDetail, Receipt, StaffList, StaffDetail, Team, TeamMember,
   AddPerson, PaymentsSetup, EmailSetup, ResetRequests, Unmatched, Stock, RecordStock, Products, Reports, CreditList, CreditDetail, CreditSettings,
-  Expenses, AddExpense, Flocks, RecordFlocks, FlockFeed, FlockInsights, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
+  Expenses, AddExpense, Flocks, FlockApprovals, RecordFlocks, FlockFeed, FlockInsights, FlockEnvironment, FlockHealth, FlockWeight, FlockProfit, FlockPrices,
 };
 

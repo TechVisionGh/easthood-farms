@@ -339,7 +339,14 @@ export async function flockProfit(q, flockId) {
 }
 
 function flockRequestJson(r) {
+  const opening = Number(r.opening_birds), before = Number(r.available_before_record);
+  const closing = before + Number(r.added) - Number(r.deaths) - Number(r.culled) - Number(r.sold);
+  const mortalityBase = before + Number(r.added);
+  const eggs = (parseCents(r.eggs) ?? 0) / 100;
   return {
+    opening_birds: opening, available_before_record: before, closing_birds: closing,
+    mortality_rate: mortalityBase > 0 ? Math.round(Number(r.deaths) / mortalityBase * 1000) / 10 : null,
+    production_rate: closing > 0 ? Math.round(eggs / closing * 1000) / 10 : null,
     id: r.id, flock_id: r.flock_id, flock: r.flock, record_date: isoDay(r.record_date),
     deaths: r.deaths, culled: r.culled, sold: r.sold, added: r.added, eggs: fmt(parseCents(r.eggs) ?? 0),
     eggs_large: fmt(parseCents(r.eggs_large) ?? 0), eggs_medium: fmt(parseCents(r.eggs_medium) ?? 0),
@@ -353,7 +360,10 @@ function flockRequestJson(r) {
 export async function listFlockRequests(q, user) {
   const all = canApproveAll(user.role);
   const rows = await q`
-    select r.*, f.name as flock, s.username as submitter, d.username as decider
+    select r.*, f.name as flock, s.username as submitter, d.username as decider,
+      coalesce((select sum(m.delta) from farm.flock_movements m where m.flock_id = r.flock_id and m.effective_date < r.record_date), 0) as opening_birds,
+      coalesce((select sum(m.delta) from farm.flock_movements m where m.flock_id = r.flock_id and m.effective_date <= r.record_date
+        and (m.request_id is null or m.request_id <> r.id)), 0) as available_before_record
     from farm.flock_requests r join farm.flocks f on f.id = r.flock_id
     join farm.employees s on s.id = r.submitted_by left join farm.employees d on d.id = r.decided_by
     where f.removed_at is null and (${all} or r.submitted_by = ${user.id}) and (r.status = 'PENDING' or r.decided_at > now() - interval 30 day)

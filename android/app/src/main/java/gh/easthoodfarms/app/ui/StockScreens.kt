@@ -40,13 +40,15 @@ fun StockScreen(vm: AppViewModel) {
     ScreenScaffold("Stock", vm) {
         Text(
             if (isCeo) {
-                "Eggs come into stock when you approve the production manager's daily record. You can also load stock yourself with Daily record: load stock, and it counts at once."
+                "Approve the Production Manager’s daily bird records here. Approved saleable eggs update stock automatically. Use Load Stock only for other stock additions."
             } else {
                 "Eggs come into stock from your daily record. Once the CEO approves it, the large, medium and small eggs are added here by themselves."
             },
         )
-        if (isCeo) BigButton("Daily record: load stock") { vm.go(Screen.RecordStock) }
-        else BigButton("Daily record: eggs, deaths and birds") { vm.go(Screen.RecordFlocks) }
+        if (isCeo) {
+            BigButton("Daily Record") { vm.go(Screen.FlockApprovals) }
+            BigButton("Load Stock", secondary = true) { vm.go(Screen.RecordStock) }
+        } else BigButton("Daily record: eggs, deaths and birds") { vm.go(Screen.RecordFlocks) }
 
         Section("In stock now") {
             if (vm.products.isEmpty() && !vm.busy) {

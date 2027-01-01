@@ -329,8 +329,15 @@ test("the production manager records the day's eggs once; when the CEO approves,
   assert.equal(rec.status, 201);
   const available = async (id) => (await api("GET", "products", { token: ceo.token })).body.products.find(p => p.id === id).available;
   assert.equal(await available(large), "0.00", "nothing is sellable before the CEO approves");
-  const reqId = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find(r => r.status === "PENDING" && r.flock_id === flock)?.id
-    ?? (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find(r => r.status === "PENDING").id;
+  const pending = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find(r => r.status === "PENDING" && r.flock_id === flock);
+  assert.ok(pending);
+  const reqId = pending.id;
+  assert.equal(pending.opening_birds, 500);
+  assert.equal(pending.available_before_record, 500);
+  assert.equal(pending.closing_birds, 499);
+  assert.equal(pending.mortality_rate, 0.2);
+  assert.equal(pending.production_rate, 24);
+  assert.equal(pending.eggs, "120.00");
   const ok = await api("POST", `flocks/requests/${reqId}/approve`, { token: ceo.token, json: {} });
   assert.equal(ok.status, 200);
   assert.equal(await available(large), "1.50", "45 large eggs are one and a half crates");
@@ -338,6 +345,10 @@ test("the production manager records the day's eggs once; when the CEO approves,
   assert.equal(await available(small), "10.00", "small eggs sold one by one");
   assert.equal(await available(xl), "0.00", "extra large is never mistaken for large");
   assert.match(ok.body.message, /Added to stock/);
+  const approved = (await api("GET", "flocks/requests", { token: ceo.token })).body.requests.find(r => r.id === reqId);
+  assert.equal(approved.status, "APPROVED");
+  assert.equal(approved.closing_birds, 499, "approved mortality must not be subtracted twice");
+  assert.equal(approved.production_rate, 24);
   // The stock entries are dated the day of the record and say where they came from.
   const [m] = await db()`select effective_date, note from farm.stock_movements where product_id = ${large}`;
   assert.equal(new Date(m.effective_date).toISOString().slice(0, 10), date);

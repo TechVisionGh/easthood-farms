@@ -67,6 +67,7 @@ sealed interface Screen {
     data object Expenses : Screen
     data object AddExpense : Screen
     data object Flocks : Screen
+    data object FlockApprovals : Screen
     data object RecordFlocks : Screen
     data class FlockFeedScreen(val id: Long) : Screen
     data class FlockEnvironmentScreen(val id: Long) : Screen
@@ -851,6 +852,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         flockRequests = api.flockRequests()
     }
 
+    fun loadFlockApprovals() = guarded {
+        flocks = api.flocks()
+        flockRequests = api.flockRequests()
+        products = api.products()
+    }
+
     private var flockDayLoad = 0L
     var flockDayDate by mutableStateOf<String?>(null)
         private set
@@ -906,10 +913,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun approveFlock(id: Long, changes: org.json.JSONObject) = guarded {
         val text = api.approveFlockRequest(id, changes)
-        flocks = api.flocks()
-        flockRequests = api.flockRequests()
-        products = api.products()   // approved eggs go into stock
-        message = "The bird count is updated. " + text.ifBlank { "Approved." }
+        val approvedMessage = "The bird count is updated. " + text.ifBlank { "Approved." }
+        flockDayDate = null
+        flockDay = emptyList()
+        message = approvedMessage
+        try {
+            flocks = api.flocks()
+            flockRequests = api.flockRequests()
+            products = api.products()
+            stockRequests = api.stockRequests()
+            refreshStockAlerts()
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message = approvedMessage + " Refresh to see the latest balances." }
     }
 
     fun withdrawFlock(id: Long, note: String) = guarded {
