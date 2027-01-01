@@ -52,7 +52,7 @@ export function eggStockMessage(stock) {
   const missing = (stock?.missing || []).map((m) => `${m} eggs`);
   return [
     added.length ? `Approved. Added to stock: ${added.join(", ")}.` : "Approved.",
-    missing.length ? `No egg product is set up for ${missing.join(" and ")}, so those eggs were not added to stock. Add one under Products and prices, then load them by hand.` : "",
+    missing.length ? `No egg product is set up for ${missing.join(" and ")}, so those eggs are awaiting stock. Add the matching product under Products and prices; the system will credit them automatically when safe. Do not enter them again manually.` : "",
   ].filter(Boolean).join(" ");
 }
 const CEO_PLUS = ["CEO", "DEVELOPER"];

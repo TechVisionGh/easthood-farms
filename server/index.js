@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createApp } from "./app.js";
 import { db, initPool, runSqlFile } from "./db/sql.js";
 import { cfg } from "./lib/config.js";
+import { tryReconcileEggStock } from "./lib/stock.js";
 
 // Create the schema on first boot only. This is safe to run on every start: it loads the schema
 // just once, when the core table is missing (a fresh database). On a database that already has the
@@ -98,6 +99,14 @@ async function main() {
   initPool();
   await ensureSchema();
   await ensureNewTables();
+  await tryReconcileEggStock(db());
+  let reconciling = false;
+  setInterval(async () => {
+    if (reconciling) return;
+    reconciling = true;
+    try { await tryReconcileEggStock(db()); }
+    finally { reconciling = false; }
+  }, 60_000).unref();
   const app = createApp();
   const port = Number(process.env.PORT || 3000);
   app.listen(port, () => console.log(`Eastward Farms API listening on :${port}`));
